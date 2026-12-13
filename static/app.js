@@ -25,20 +25,57 @@ const tooltip = document.getElementById("node-tooltip");
 const chartCanvas = document.getElementById("telemetry-chart");
 const chartCtx = chartCanvas.getContext("2d");
 
-/* ---------------- API Helpers ---------------- */
+/* ---------------- API Helpers (Python backend with automatic Vercel static fallback) ---------------- */
+
+let useClientSim = false;
+let clientSim = null;
+
+function ensureClientSim() {
+  if (!clientSim && window.ClientNetworkSimulator) {
+    clientSim = new window.ClientNetworkSimulator();
+  }
+  useClientSim = true;
+  return clientSim;
+}
 
 async function apiGet(url) {
-  const res = await fetch(url, { cache: "no-store" });
-  return res.json();
+  if (useClientSim) {
+    const sim = ensureClientSim();
+    return url === "/api/state" ? sim.tick() : sim.getState();
+  }
+  try {
+    const res = await fetch(url, { cache: "no-store" });
+    const ctype = res.headers.get("content-type") || "";
+    if (!res.ok || !ctype.includes("application/json")) {
+      throw new Error("Static host mode");
+    }
+    return await res.json();
+  } catch (err) {
+    const sim = ensureClientSim();
+    return sim.getState();
+  }
 }
 
 async function apiPost(url, payload = {}) {
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  const data = await res.json();
+  let data;
+  if (useClientSim) {
+    data = ensureClientSim().handlePost(url, payload);
+  } else {
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const ctype = res.headers.get("content-type") || "";
+      if (!res.ok || !ctype.includes("application/json")) {
+        throw new Error("Static host mode");
+      }
+      data = await res.json();
+    } catch (err) {
+      data = ensureClientSim().handlePost(url, payload);
+    }
+  }
   applyState(data);
   return data;
 }
