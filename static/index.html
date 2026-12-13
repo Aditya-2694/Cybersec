@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Project Doomsday — AI Network Defense Command Center</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Top Command Header -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 2L3 7v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V7l-9-5z"/>
+          <circle cx="12" cy="12" r="3"/>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-title">PROJECT DOOMSDAY <span class="badge-live"><span class="dot-pulse"></span>AI DEFENSE ONLINE</span></div>
+        <div class="brand-sub">Multi-Network Anomaly Detection, Isolation &amp; Remediation Command Center</div>
+      </div>
+    </div>
+
+    <div class="kpi-strip">
+      <div class="kpi-card">
+        <span class="kpi-label">Monitored</span>
+        <span class="kpi-val" id="kpi-total">0</span>
+      </div>
+      <div class="kpi-card kpi-safe">
+        <span class="kpi-label">Healthy</span>
+        <span class="kpi-val" id="kpi-safe">0</span>
+      </div>
+      <div class="kpi-card kpi-warn">
+        <span class="kpi-label">Suspicious</span>
+        <span class="kpi-val" id="kpi-suspicious">0</span>
+      </div>
+      <div class="kpi-card kpi-danger">
+        <span class="kpi-label">Compromised</span>
+        <span class="kpi-val" id="kpi-compromised">0</span>
+      </div>
+      <div class="kpi-card kpi-iso">
+        <span class="kpi-label">Isolated</span>
+        <span class="kpi-val" id="kpi-isolated">0</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">ML Accuracy</span>
+        <span class="kpi-val" id="kpi-acc">98.7%</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Scenario Action Bar -->
+  <section class="action-bar">
+    <div class="scenario-banner">
+      <span class="stage-pill" id="stage-pill">STATUS: HEALTHY NETWORK</span>
+      <span class="stage-desc" id="stage-desc">Devices 1–4 sharing project files normally via Project File Hub.</span>
+    </div>
+
+    <div class="action-buttons">
+      <button class="btn btn-attack" id="btn-sim-attack" title="Simulate Hacker connecting to Device 4 and demanding high file traffic">
+        ⚡ Simulate Device 4 Compromise
+      </button>
+      <button class="btn btn-isolate" id="btn-isolate-d4" title="Isolate Device 4 from Project File Hub">
+        🛡️ Isolate Device 4
+      </button>
+      <button class="btn btn-report" id="btn-open-report" title="Inspect Security Containment Report">
+        📋 Security Report
+      </button>
+      <button class="btn btn-resolve" id="btn-resolve-d4" title="Kill Hacker tunnel, clean Device 4, and restore Hub connection">
+        ✅ Resolve Issue (Device 4)
+      </button>
+      <button class="btn btn-secondary" id="btn-random-attack" title="Simulate an anomaly on a random node in the network">
+        🎯 Random Node Threat
+      </button>
+      <button class="btn btn-ghost" id="btn-reset" title="Reset full network simulation">
+        ↺ Reset
+      </button>
+    </div>
+  </section>
+
+  <!-- Main Workspace -->
+  <main class="workspace">
+    <!-- Left / Center: Interactive Network Topology Map -->
+    <section class="map-panel">
+      <div class="map-toolbar">
+        <div class="view-tabs">
+          <button class="tab-btn active" id="view-full">Full Network Topology</button>
+          <button class="tab-btn" id="view-hub">Focus: Project Hub &amp; 4 Devices</button>
+        </div>
+        <div class="map-tools-right">
+          <label class="toggle-wrap" title="Automatically isolate compromised nodes after AI detection">
+            <input type="checkbox" id="toggle-auto-isolate" checked />
+            <span class="toggle-slider"></span>
+            <span class="toggle-text">Auto-Isolate AI</span>
+          </label>
+          <button class="icon-btn" id="btn-zoom-in" title="Zoom In">+</button>
+          <button class="icon-btn" id="btn-zoom-out" title="Zoom Out">−</button>
+          <button class="icon-btn" id="btn-zoom-fit" title="Fit View">⌖</button>
+        </div>
+      </div>
+
+      <div class="canvas-wrap" id="canvas-wrap">
+        <canvas id="topology-canvas"></canvas>
+
+        <!-- Hover Tooltip -->
+        <div class="node-tooltip hidden" id="node-tooltip"></div>
+
+        <!-- Bottom-Left Legend (matching reference image) -->
+        <div class="legend-box">
+          <div class="legend-col">
+            <div class="legend-heading">Node Type:</div>
+            <div class="legend-item"><span class="dot dot-managed"></span> Managed</div>
+            <div class="legend-item"><span class="dot dot-unmanaged"></span> Unmanaged</div>
+            <div class="legend-item"><span class="dot dot-cloud"></span> Cloud Provider</div>
+            <div class="legend-item"><span class="dot dot-external"></span> External / Safe</div>
+            <div class="legend-item"><span class="dot dot-compromised"></span> Compromised</div>
+            <div class="legend-item"><span class="dot dot-isolated"></span> Isolated</div>
+          </div>
+          <div class="legend-col">
+            <div class="legend-heading">Node Class:</div>
+            <div class="legend-item"><span class="sz sz-sm"></span> Address</div>
+            <div class="legend-item"><span class="sz sz-md"></span> Subnet</div>
+            <div class="legend-item"><span class="sz sz-lg"></span> Network / Hub</div>
+          </div>
+          <div class="legend-col legend-hosts">
+            <div class="legend-heading">Host Type:</div>
+            <div class="host-grid">
+              <span>📁 File Hub</span>
+              <span>💻 Workstation</span>
+              <span>🗄️ Database</span>
+              <span>🌐 Router / NAT</span>
+              <span>📡 DNS / Internet</span>
+              <span>☠️ Hacker C2</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom-Right Filter Bar (matching reference image) -->
+        <div class="filter-bar">
+          <label class="filter-group">
+            <span>Risk:</span>
+            <select id="filter-risk">
+              <option value="0">≥ 0 (All)</option>
+              <option value="45">≥ 45 (Suspicious+)</option>
+              <option value="75">≥ 75 (Critical)</option>
+            </select>
+          </label>
+          <label class="filter-group">
+            <span>Updated:</span>
+            <select id="filter-updated" disabled>
+              <option>Live (1s)</option>
+            </select>
+          </label>
+          <label class="filter-group">
+            <span>Scope:</span>
+            <select id="filter-scope">
+              <option value="all">All Clusters</option>
+              <option value="project-core">Project Hub &amp; 4 Devices</option>
+            </select>
+          </label>
+          <button class="btn-apply" id="btn-apply-filter">Apply</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right: Monitoring, AI Inspector, Telemetry & Event Feed -->
+    <aside class="sidebar">
+      <!-- Project File Hub & 4 Devices Live Monitor -->
+      <div class="panel-card">
+        <div class="panel-header">
+          <h3>Project File Hub (4-Device Cluster)</h3>
+          <span class="mini-tag" id="hub-integrity-tag">HUB SECURE</span>
+        </div>
+        <div class="hub-devices-list" id="hub-devices-list">
+          <!-- Populated dynamically -->
+        </div>
+      </div>
+
+      <!-- AI Threat Analysis Inspector -->
+      <div class="panel-card">
+        <div class="panel-header">
+          <h3>AI Threat Inspector</h3>
+          <span class="mini-tag">Isolation Forest</span>
+        </div>
+        <div id="node-inspector" class="inspector-body">
+          <!-- Populated dynamically -->
+        </div>
+      </div>
+
+      <!-- Real-Time Telemetry Graph -->
+      <div class="panel-card">
+        <div class="panel-header">
+          <h3>Live Traffic &amp; File Demand</h3>
+          <span class="mini-tag">Real-Time</span>
+        </div>
+        <canvas id="telemetry-chart" height="130"></canvas>
+      </div>
+
+      <!-- Live Security Event Feed -->
+      <div class="panel-card feed-card">
+        <div class="panel-header">
+          <h3>Live Threat &amp; Defense Feed</h3>
+          <span class="mini-tag" id="event-count-tag">0 events</span>
+        </div>
+        <div class="event-feed" id="event-feed"></div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Pop-up Toast Notification Container -->
+  <div class="toast-container" id="toast-container" aria-live="assertive"></div>
+
+  <!-- Security Containment Report Modal -->
+  <div class="modal-backdrop hidden" id="report-modal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h2>Project Doomsday — Security Containment Report</h2>
+          <p class="modal-sub" id="report-timestamp">Generated just now</p>
+        </div>
+        <button class="modal-close" id="btn-close-report" aria-label="Close report">✕</button>
+      </div>
+      <div class="modal-body" id="report-body">
+        <!-- Populated dynamically -->
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-resolve" id="modal-btn-resolve">✅ Resolve Issue in Device 4</button>
+        <button class="btn btn-secondary" id="modal-btn-close">Close Report</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
