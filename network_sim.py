@@ -1,7 +1,8 @@
 """
 Network Simulator & Live Telemetry State Machine for Project Doomsday.
-Builds a 115+ node radial topology inspired by enterprise network activity maps,
-centered around the Project File Hub + 4 Project Devices + External Hacker scenario.
+Supports 4 selectable attack scenarios (File Exfiltration, Lateral Worm Spread,
+Brute-Force / Credential Stuffing, DDoS / Flood), live Project File Hub transfer logs,
+Isolation Forest feature contributions, and full remediation workflows.
 """
 
 import math
@@ -11,6 +12,16 @@ import time
 from typing import Any, Dict, List, Optional
 
 from ml_engine import IsolationForestModel
+
+
+PROJECT_FILES = [
+    ("design_specs.pdf", "4.2 MB"),
+    ("auth_keys.env", "18 KB"),
+    ("model_weights.bin", "128 MB"),
+    ("api_secrets.json", "42 KB"),
+    ("sprint_roadmap.xlsx", "1.6 MB"),
+    ("topology_v2.cad", "24.8 MB"),
+]
 
 
 class NetworkSimulator:
@@ -24,9 +35,12 @@ class NetworkSimulator:
         self.events: List[Dict[str, Any]] = []
         self.notifications: List[Dict[str, Any]] = []
         self.telemetry_history: List[Dict[str, Any]] = []
+        self.file_transfers: List[Dict[str, Any]] = []
 
         self.auto_isolate: bool = True
         self.scenario_stage: str = "normal"  # normal | attack_detected | isolated | resolved
+        self.active_attack_type: str = "exfiltration"  # exfiltration | worm | bruteforce | ddos
+        self.active_target_id: str = "device-4"
         self.attack_started_at: Optional[float] = None
         self.isolated_at: Optional[float] = None
         self.resolved_at: Optional[float] = None
@@ -37,7 +51,8 @@ class NetworkSimulator:
 
         self._build_topology()
         self._seed_history()
-        self._add_event("SYSTEM", "Project Doomsday AI Defense Engine initialized (Isolation Forest active)", "info")
+        self._seed_transfers()
+        self._add_event("SYSTEM", "Project Doomsday AI Defense Engine initialized (Isolation Forest validated)", "info")
 
     def _add_node(
         self,
@@ -53,31 +68,34 @@ class NetworkSimulator:
         ip: Optional[str] = None,
     ) -> None:
         idx = len(self.nodes) + 1
+        tel = {
+            "file_req_per_min": round(self.rng.uniform(8.0, 16.0), 1),
+            "outbound_mbps": round(self.rng.uniform(0.8, 2.2), 2),
+            "inbound_mbps": round(self.rng.uniform(0.5, 1.8), 2),
+            "failed_logins": 0,
+            "external_connections": 0,
+            "external_threat": 0,
+            "latency_ms": round(self.rng.uniform(8.0, 22.0), 1),
+        }
+        score, cls, reasons, contributions = self.ml.score_telemetry(tel)
         self.nodes[node_id] = {
             "id": node_id,
             "label": label,
             "x": round(x, 1),
             "y": round(y, 1),
-            "node_type": node_type,       # managed | unmanaged | cloud | external | unconfigured | hacker
-            "node_class": node_class,     # address | subnet | network
-            "host_type": host_type,       # hub | workstation | fileserver | database | router | firewall | hacker | dns
+            "node_type": node_type,
+            "node_class": node_class,
+            "host_type": host_type,
             "cluster": cluster,
             "is_project_core": is_project_core,
             "ip": ip or f"10.24.{idx // 40}.{(idx % 40) + 10}",
-            "status": "safe",             # safe | suspicious | compromised | isolated
-            "risk_score": self.rng.randint(3, 18),
-            "reasons": [],
+            "status": cls,
+            "risk_score": score,
+            "reasons": reasons,
+            "contributions": contributions,
             "isolated": False,
             "compromised": False,
-            "telemetry": {
-                "file_req_per_min": round(self.rng.uniform(8.0, 16.0), 1),
-                "outbound_mbps": round(self.rng.uniform(0.8, 2.2), 2),
-                "inbound_mbps": round(self.rng.uniform(0.5, 1.8), 2),
-                "failed_logins": 0,
-                "external_connections": 0,
-                "external_threat": 0,
-                "latency_ms": round(self.rng.uniform(8.0, 22.0), 1),
-            },
+            "telemetry": tel,
         }
 
     def _add_edge(
@@ -93,14 +111,12 @@ class NetworkSimulator:
                 "id": edge_id,
                 "source": source,
                 "target": target,
-                "kind": kind,       # normal | project | bridge | infra | attack
-                "status": status,   # active | blocked | dormant | attack
+                "kind": kind,
+                "status": status,
             }
         )
 
     def _build_topology(self) -> None:
-        """Build radial cluster topology matching the reference map + 4-device Hub core."""
-        # 1. Core Managed Hubs (forming the iconic double-fan + bridge visual)
         hub_a_x, hub_a_y = 405.0, 275.0
         hub_b_x, hub_b_y = 655.0, 560.0
         hub_c_x, hub_c_y = 955.0, 240.0
@@ -121,12 +137,7 @@ class NetworkSimulator:
             ip="10.24.0.3",
         )
 
-        # Fan A: Upper-left dense concentric radial arc (approx 46 nodes)
-        fan_a_rings = [
-            (88, 10, 115, 295),
-            (132, 16, 108, 302),
-            (176, 20, 102, 310),
-        ]
+        fan_a_rings = [(88, 10, 115, 295), (132, 16, 108, 302), (176, 20, 102, 310)]
         host_cycle = ["workstation", "fileserver", "database", "dns", "workstation", "router"]
         node_idx = 1
         for radius, count, deg_start, deg_end in fan_a_rings:
@@ -144,7 +155,6 @@ class NetworkSimulator:
                 self._add_edge(f"e-a-{node_idx}", "core-hub-a", nid, kind="normal")
                 node_idx += 1
 
-        # Diagonal Bridge Cluster between Core Hub A and Core Hub B (approx 24 nodes)
         bridge_idx = 1
         for row in range(3):
             for col in range(8):
@@ -164,12 +174,7 @@ class NetworkSimulator:
                 self._add_edge(f"e-bb-{bridge_idx}", nid, "core-hub-b", kind="bridge")
                 bridge_idx += 1
 
-        # Fan B: Lower-center radial arc (approx 36 nodes)
-        fan_b_rings = [
-            (92, 10, -45, 165),
-            (136, 14, -50, 175),
-            (178, 12, -35, 165),
-        ]
+        fan_b_rings = [(92, 10, -45, 165), (136, 14, -50, 175), (178, 12, -35, 165)]
         b_idx = 1
         for radius, count, deg_start, deg_end in fan_b_rings:
             for i in range(count):
@@ -186,7 +191,6 @@ class NetworkSimulator:
                 self._add_edge(f"e-b-{b_idx}", "core-hub-b", nid, kind="normal")
                 b_idx += 1
 
-        # Fan C: Upper-right cloud/subnet cluster around Edge Gateway C (14 nodes)
         for i in range(14):
             ang = math.radians(-145 + (110 * i / 13.0))
             rad = 95.0 if i % 2 == 0 else 128.0
@@ -199,36 +203,29 @@ class NetworkSimulator:
             )
             self._add_edge(f"e-c-{i + 1}", "core-hub-c", nid, kind="infra")
 
-        # 2. Infrastructure & Project File Hub + 4 Devices (Right/Center-Right Interactive Zone)
         self._add_node(
             "dev-nat", "Dev NAT", 745.0, 295.0,
-            node_type="managed", node_class="subnet", host_type="router", cluster="infra",
-            ip="10.24.10.1",
+            node_type="managed", node_class="subnet", host_type="router", cluster="infra", ip="10.24.10.1",
         )
         self._add_node(
             "dev-vpc", "Development VPC", 1075.0, 495.0,
-            node_type="managed", node_class="network", host_type="router", cluster="infra",
-            ip="172.16.0.1",
+            node_type="managed", node_class="network", host_type="router", cluster="infra", ip="172.16.0.1",
         )
         self._add_node(
             "dev-internet-a", "Dev Internet A", 1075.0, 385.0,
-            node_type="managed", node_class="subnet", host_type="dns", cluster="infra",
-            ip="198.51.100.12",
+            node_type="managed", node_class="subnet", host_type="dns", cluster="infra", ip="198.51.100.12",
         )
         self._add_node(
             "dev-internet-b", "Dev Internet B", 1195.0, 520.0,
-            node_type="managed", node_class="subnet", host_type="dns", cluster="infra",
-            ip="198.51.100.24",
+            node_type="managed", node_class="subnet", host_type="dns", cluster="infra", ip="198.51.100.24",
         )
 
-        # --- CORE SCENARIO: Project File Hub + 4 Project Devices ---
-        hub_x, hub_y = 910.0, 435.0
+        # Core Project File Hub + 4 Devices
         self._add_node(
-            "project-hub", "Project File Hub", hub_x, hub_y,
+            "project-hub", "Project File Hub", 910.0, 435.0,
             node_type="managed", node_class="network", host_type="fileserver",
             cluster="project-core", is_project_core=True, ip="10.24.50.100",
         )
-
         device_positions = [
             ("device-1", "Device 1 (WS-01)", 835.0, 355.0, "10.24.50.11"),
             ("device-2", "Device 2 (WS-02)", 815.0, 465.0, "10.24.50.12"),
@@ -243,16 +240,12 @@ class NetworkSimulator:
             )
             self._add_edge(f"e-hub-{did}", "project-hub", did, kind="project", status="active")
 
-        # External Hacker / Internet Node (dormant until Device 4 compromise)
         self._add_node(
-            "hacker-c2", "Hacker C2 (Internet)", 1285.0, 355.0,
+            "hacker-c2", "Hacker C2 (Internet)", 1265.0, 355.0,
             node_type="unmanaged", node_class="subnet", host_type="hacker",
             cluster="project-core", is_project_core=True, ip="185.220.101.42",
         )
-        self.nodes["hacker-c2"]["status"] = "safe"
-        self.nodes["hacker-c2"]["risk_score"] = 12
 
-        # Connect infrastructure mesh (like right side of reference image)
         infra_links = [
             ("core-hub-a", "dev-nat"),
             ("core-hub-b", "dev-nat"),
@@ -268,9 +261,15 @@ class NetworkSimulator:
         for idx, (s, t) in enumerate(infra_links, start=1):
             self._add_edge(f"e-infra-{idx}", s, t, kind="infra", status="active")
 
-        # Attack edge (dormant initially, activates when Device 4 is compromised)
+        # Dormant attack edges for each selectable threat scenario
         self._add_edge("e-hacker-device4", "hacker-c2", "device-4", kind="attack", status="dormant")
-        self._add_edge("e-hacker-internet", "hacker-c2", "dev-internet-a", kind="infra", status="dormant")
+        self._add_edge("e-hacker-internet", "hacker-c2", "dev-internet-a", kind="attack", status="dormant")
+        self._add_edge("e-worm-d4-d1", "device-4", "device-1", kind="attack", status="dormant")
+        self._add_edge("e-worm-d4-d2", "device-4", "device-2", kind="attack", status="dormant")
+        self._add_edge("e-worm-d4-d3", "device-4", "device-3", kind="attack", status="dormant")
+        self._add_edge("e-brute-inet-hub", "dev-internet-a", "project-hub", kind="attack", status="dormant")
+        self._add_edge("e-ddos-huba", "hacker-c2", "core-hub-a", kind="attack", status="dormant")
+        self._add_edge("e-ddos-hubb", "hacker-c2", "core-hub-b", kind="attack", status="dormant")
 
     def _seed_history(self) -> None:
         now = time.time()
@@ -285,6 +284,25 @@ class NetworkSimulator:
                 }
             )
 
+    def _seed_transfers(self) -> None:
+        for i, did in enumerate(["device-1", "device-2", "device-3", "device-4"]):
+            fname, fsize = PROJECT_FILES[i % len(PROJECT_FILES)]
+            self._add_transfer(self.nodes[did]["label"], fname, fsize, "GET", "ALLOWED (200 OK)")
+
+    def _add_transfer(self, device: str, filename: str, size: str, action: str, outcome: str) -> None:
+        self.file_transfers.insert(
+            0,
+            {
+                "time": time.strftime("%H:%M:%S"),
+                "device": device,
+                "file": filename,
+                "size": size,
+                "action": action,
+                "outcome": outcome,
+            },
+        )
+        self.file_transfers = self.file_transfers[:18]
+
     def _add_event(self, node_id: str, message: str, severity: str = "info") -> None:
         self.events.insert(
             0,
@@ -293,7 +311,7 @@ class NetworkSimulator:
                 "time": time.strftime("%H:%M:%S"),
                 "node_id": node_id,
                 "message": message,
-                "severity": severity,  # info | warning | critical | success
+                "severity": severity,
             },
         )
         self.events = self.events[:50]
@@ -322,18 +340,16 @@ class NetworkSimulator:
             self.notifications = self.notifications[-30:]
 
     def tick(self) -> None:
-        """Advance simulation by 1 step, update telemetry, and run ML anomaly detection."""
         with self._lock:
             now = time.time()
 
-            # Auto-isolate Device 4 ~2.2 seconds after attack if auto_isolate is ON
             if (
                 self.auto_isolate
                 and self.scenario_stage == "attack_detected"
                 and self.attack_started_at is not None
                 and (now - self.attack_started_at) >= 2.2
             ):
-                self._isolate_internal("device-4", automatic=True)
+                self._isolate_internal(self.active_target_id, automatic=True)
 
             total_mbps = 0.0
             max_risk = 0
@@ -342,7 +358,6 @@ class NetworkSimulator:
                 tel = node["telemetry"]
 
                 if node["isolated"]:
-                    # Isolated node has zero hub traffic
                     tel["file_req_per_min"] = 0.0
                     tel["outbound_mbps"] = 0.0
                     tel["inbound_mbps"] = 0.0
@@ -350,19 +365,33 @@ class NetworkSimulator:
                     node["status"] = "isolated"
                     node["risk_score"] = 92 if node["compromised"] else 25
                 elif node["compromised"]:
-                    # Compromised node actively demands high file traffic
-                    tel["file_req_per_min"] = round(self.rng.uniform(430.0, 520.0), 1)
-                    tel["outbound_mbps"] = round(self.rng.uniform(76.0, 95.0), 2)
-                    tel["inbound_mbps"] = round(self.rng.uniform(54.0, 72.0), 2)
-                    tel["failed_logins"] = self.rng.randint(7, 14)
+                    if self.active_attack_type == "bruteforce" and nid == "dev-internet-a":
+                        tel["file_req_per_min"] = round(self.rng.uniform(24.0, 42.0), 1)
+                        tel["outbound_mbps"] = round(self.rng.uniform(8.0, 14.0), 2)
+                        tel["failed_logins"] = self.rng.randint(65, 98)
+                    elif self.active_attack_type == "ddos" and nid in ("core-hub-a", "core-hub-b"):
+                        tel["file_req_per_min"] = round(self.rng.uniform(520.0, 680.0), 1)
+                        tel["outbound_mbps"] = round(self.rng.uniform(105.0, 140.0), 2)
+                        tel["failed_logins"] = self.rng.randint(1, 4)
+                    elif self.active_attack_type == "worm" and nid == "device-4":
+                        tel["file_req_per_min"] = round(self.rng.uniform(210.0, 290.0), 1)
+                        tel["outbound_mbps"] = round(self.rng.uniform(44.0, 65.0), 2)
+                        tel["failed_logins"] = self.rng.randint(14, 24)
+                    else:
+                        tel["file_req_per_min"] = round(self.rng.uniform(430.0, 520.0), 1)
+                        tel["outbound_mbps"] = round(self.rng.uniform(76.0, 95.0), 2)
+                        tel["failed_logins"] = self.rng.randint(7, 14)
+
+                    tel["inbound_mbps"] = round(self.rng.uniform(42.0, 72.0), 2)
                     tel["external_connections"] = 1
                     tel["external_threat"] = 1
                     tel["latency_ms"] = round(self.rng.uniform(95.0, 145.0), 1)
 
-                    score, cls, reasons = self.ml.score_telemetry(tel)
-                    node["risk_score"] = max(score, 91)
+                    score, _, reasons, contributions = self.ml.score_telemetry(tel)
+                    node["risk_score"] = max(score, 89)
                     node["status"] = "compromised"
                     node["reasons"] = reasons
+                    node["contributions"] = contributions
                 elif nid == "hacker-c2":
                     if self.scenario_stage in ("attack_detected", "isolated"):
                         node["status"] = "compromised"
@@ -373,7 +402,6 @@ class NetworkSimulator:
                         node["risk_score"] = 10
                         node["reasons"] = []
                 else:
-                    # Normal organic traffic
                     base_req = 14.0 if node["is_project_core"] else 9.0
                     tel["file_req_per_min"] = round(max(1.0, base_req + self.rng.uniform(-3.5, 4.5)), 1)
                     tel["outbound_mbps"] = round(max(0.2, 1.4 + self.rng.uniform(-0.5, 0.9)), 2)
@@ -383,35 +411,61 @@ class NetworkSimulator:
                     tel["external_threat"] = 0
                     tel["latency_ms"] = round(self.rng.uniform(8.0, 21.0), 1)
 
-                    score, cls, reasons = self.ml.score_telemetry(tel)
+                    score, cls, reasons, contributions = self.ml.score_telemetry(tel)
                     node["risk_score"] = score
                     node["status"] = cls
                     node["reasons"] = reasons
+                    node["contributions"] = contributions
 
                 total_mbps += tel["outbound_mbps"]
                 if not node["isolated"]:
                     max_risk = max(max_risk, node["risk_score"])
 
+            # Emit realistic Project File Hub transfer log entries each tick
+            peer_id = self.rng.choice(["device-1", "device-2", "device-3"])
+            fname, fsize = self.rng.choice(PROJECT_FILES)
+            self._add_transfer(self.nodes[peer_id]["label"], fname, fsize, "SYNC", "ALLOWED (200 OK)")
+
             d4 = self.nodes["device-4"]
+            if d4["isolated"]:
+                blocked_file, blocked_sz = self.rng.choice(PROJECT_FILES)
+                self._add_transfer("Device 4 (WS-04)", blocked_file, blocked_sz, "BULK GET", "DENIED (403 Firewall Drop)")
+            elif d4["compromised"]:
+                exfil_file, exfil_sz = self.rng.choice(PROJECT_FILES)
+                self._add_transfer("Device 4 (WS-04)", exfil_file, exfil_sz, "BULK EXFIL", "FLAGGED (High Demand)")
+
+            target_node = self.nodes.get(self.active_target_id, d4)
             self.telemetry_history.append(
                 {
                     "ts": now,
                     "label": time.strftime("%H:%M:%S"),
                     "total_mbps": round(total_mbps * 0.14, 1),
-                    "device4_req": d4["telemetry"]["file_req_per_min"],
+                    "device4_req": target_node["telemetry"]["file_req_per_min"],
                     "max_risk": max_risk,
                 }
             )
             self.telemetry_history = self.telemetry_history[-36:]
 
-    def trigger_device4_attack(self) -> Dict[str, Any]:
-        """Simulate Hacker C2 compromising Device 4 via Internet & demanding high file traffic."""
+    def trigger_attack(self, scenario: str = "exfiltration") -> Dict[str, Any]:
+        """Trigger one of 4 selectable threat scenarios."""
         with self._lock:
-            d4 = self.nodes["device-4"]
-            d4["isolated"] = False
-            d4["compromised"] = True
-            d4["telemetry"].update(
-                {
+            # Clean any prior attack state first
+            self._clear_attack_flags_silently()
+
+            scenario = scenario if scenario in ("exfiltration", "worm", "bruteforce", "ddos") else "exfiltration"
+            self.active_attack_type = scenario
+            self.attack_started_at = time.time()
+            self.isolated_at = None
+            self.resolved_at = None
+            self.scenario_stage = "attack_detected"
+            self.detection_time_ms = round(self.rng.uniform(92.0, 158.0), 1)
+
+            self.nodes["hacker-c2"]["status"] = "compromised"
+            self.nodes["hacker-c2"]["risk_score"] = 99
+
+            if scenario == "exfiltration":
+                target_id = "device-4"
+                tel_patch = {
                     "file_req_per_min": 486.0,
                     "outbound_mbps": 88.4,
                     "inbound_mbps": 64.2,
@@ -420,46 +474,108 @@ class NetworkSimulator:
                     "external_threat": 1,
                     "latency_ms": 124.0,
                 }
-            )
-            score, _, reasons = self.ml.score_telemetry(d4["telemetry"])
-            d4["risk_score"] = max(score, 95)
-            d4["status"] = "compromised"
-            d4["reasons"] = reasons + [
-                "Attempting high-volume project file exfiltration from Project File Hub"
-            ]
-
-            self.nodes["hacker-c2"]["status"] = "compromised"
-            self.nodes["hacker-c2"]["risk_score"] = 99
-
-            # Activate attack edges
-            for edge in self.edges:
-                if edge["id"] in ("e-hacker-device4", "e-hacker-internet"):
-                    edge["status"] = "attack"
-                if edge["id"] == "e-hub-device-4":
-                    edge["status"] = "attack"
-
-            self.scenario_stage = "attack_detected"
-            self.attack_started_at = time.time()
-            self.isolated_at = None
-            self.resolved_at = None
-            self.detection_time_ms = round(self.rng.uniform(95.0, 165.0), 1)
-
-            self._add_event(
-                "device-4",
-                "AI/ML ALERT: Device 4 compromised via external Hacker C2 (185.220.101.42) — 486 file req/min!",
-                "critical",
-            )
-            self._push_notification(
-                title="CRITICAL THREAT: Device 4 Compromised",
-                message=(
+                edge_ids = {"e-hacker-device4", "e-hacker-internet", "e-hub-device-4"}
+                title = "CRITICAL THREAT: Device 4 File Exfiltration"
+                msg = (
                     "External Hacker C2 (185.220.101.42) hijacked Device 4 and is demanding "
                     "abnormally high file traffic (486 req/min, 88.4 MB/s) from Project File Hub."
-                ),
+                )
+                extra_reason = "Attempting high-volume project file exfiltration from Project File Hub"
+                self._add_transfer("Device 4 (WS-04)", "auth_keys.env", "18 KB", "BULK EXFIL", "FLAGGED (High Demand)")
+
+            elif scenario == "worm":
+                target_id = "device-4"
+                tel_patch = {
+                    "file_req_per_min": 255.0,
+                    "outbound_mbps": 56.8,
+                    "inbound_mbps": 44.0,
+                    "failed_logins": 18,
+                    "external_connections": 1,
+                    "external_threat": 1,
+                    "latency_ms": 112.0,
+                }
+                edge_ids = {"e-hacker-device4", "e-worm-d4-d1", "e-worm-d4-d2", "e-worm-d4-d3"}
+                title = "WORM ALERT: Lateral Spread from Device 4"
+                msg = (
+                    "Device 4 is probing SMB/SSH shares on Devices 1–3 to propagate payload laterally "
+                    "across the Project File Hub cluster."
+                )
+                extra_reason = "Lateral worm propagation probes targeting Devices 1, 2, and 3"
+
+            elif scenario == "bruteforce":
+                target_id = "dev-internet-a"
+                tel_patch = {
+                    "file_req_per_min": 34.0,
+                    "outbound_mbps": 11.4,
+                    "inbound_mbps": 9.8,
+                    "failed_logins": 88,
+                    "external_connections": 2,
+                    "external_threat": 1,
+                    "latency_ms": 98.0,
+                }
+                edge_ids = {"e-hacker-internet", "e-brute-inet-hub"}
+                title = "BRUTE-FORCE ALERT: Credential Stuffing"
+                msg = (
+                    "Dev Internet A (198.51.100.12) is hammering Project File Hub with 88 failed login "
+                    "attempts/min from external Hacker C2."
+                )
+                extra_reason = "Credential stuffing attack against Project File Hub authentication"
+
+            else:  # ddos
+                target_id = "core-hub-a"
+                tel_patch = {
+                    "file_req_per_min": 640.0,
+                    "outbound_mbps": 132.5,
+                    "inbound_mbps": 128.0,
+                    "failed_logins": 3,
+                    "external_connections": 4,
+                    "external_threat": 1,
+                    "latency_ms": 145.0,
+                }
+                edge_ids = {"e-ddos-huba", "e-ddos-hubb"}
+                title = "DDoS FLOOD: Core Hub Alpha Overloaded"
+                msg = (
+                    "Massive volumetric flood (640 req/min, 132.5 MB/s) hitting Core Hub Alpha from "
+                    "external botnet C2 (185.220.101.42)."
+                )
+                extra_reason = "Volumetric DDoS packet flood saturating Core Hub Alpha"
+
+            self.active_target_id = target_id
+            target = self.nodes[target_id]
+            target["isolated"] = False
+            target["compromised"] = True
+            target["telemetry"].update(tel_patch)
+            score, _, reasons, contributions = self.ml.score_telemetry(target["telemetry"])
+            target["risk_score"] = max(score, 91)
+            target["status"] = "compromised"
+            target["reasons"] = reasons + [extra_reason]
+            target["contributions"] = contributions
+
+            for edge in self.edges:
+                if edge["id"] in edge_ids:
+                    edge["status"] = "attack"
+
+            self._add_event(target_id, f"AI/ML ALERT [{scenario.upper()}]: {msg}", "critical")
+            self._push_notification(
+                title=title,
+                message=msg,
                 severity="critical",
-                node_id="device-4",
+                node_id=target_id,
                 action="auto_isolating" if self.auto_isolate else "manual_isolate",
             )
             return self.get_state()
+
+    def trigger_device4_attack(self) -> Dict[str, Any]:
+        return self.trigger_attack("exfiltration")
+
+    def _clear_attack_flags_silently(self) -> None:
+        for node in self.nodes.values():
+            node["compromised"] = False
+            node["isolated"] = False
+            node["status"] = "safe"
+            node["reasons"] = []
+        for edge in self.edges:
+            edge["status"] = "dormant" if edge["kind"] == "attack" else "active"
 
     def _isolate_internal(self, node_id: str, automatic: bool = False) -> None:
         node = self.nodes.get(node_id)
@@ -474,28 +590,32 @@ class NetworkSimulator:
         node["telemetry"]["outbound_mbps"] = 0.0
         node["telemetry"]["inbound_mbps"] = 0.0
 
-        # Sever connections to Project File Hub and other internal nodes
         for edge in self.edges:
             if edge["source"] == node_id or edge["target"] == node_id:
                 if edge["kind"] != "attack":
                     edge["status"] = "blocked"
+                elif edge["id"].startswith("e-worm-") or edge["id"].startswith("e-brute-"):
+                    edge["status"] = "blocked"
 
-        if node_id == "device-4":
+        if node_id == self.active_target_id:
             self.scenario_stage = "isolated"
             self.isolated_at = time.time()
             self.files_protected_count += 1284
 
+        if node_id == "device-4":
+            self._add_transfer("Device 4 (WS-04)", "model_weights.bin", "128 MB", "BULK GET", "DENIED (403 Firewall Drop)")
+
         mode_txt = "AUTO-ISOLATED by AI Defense" if automatic else "ISOLATED by Operator"
         self._add_event(
             node_id,
-            f"{node['label']} {mode_txt}. Hub & project resources locked from lateral access.",
+            f"{node['label']} {mode_txt}. Project File Hub & cluster locked from lateral access.",
             "warning",
         )
         self._push_notification(
             title=f"{node['label']} Isolated — Hub Secured",
             message=(
-                f"{node['label']} has been quarantined from Project File Hub. "
-                "Hacker cannot access project files or pivot to Devices 1–3. View Security Report."
+                f"{node['label']} has been quarantined. Hacker cannot access Project File Hub "
+                "or pivot to Devices 1–3. View Security Report."
             ),
             severity="warning",
             node_id=node_id,
@@ -521,7 +641,6 @@ class NetworkSimulator:
             return self.get_state()
 
     def resolve_node(self, node_id: str) -> Dict[str, Any]:
-        """Remediate compromised device: terminate hacker tunnel, purge malware, restore safe link."""
         with self._lock:
             node = self.nodes.get(node_id)
             if not node:
@@ -540,19 +659,20 @@ class NetworkSimulator:
                     "latency_ms": 12.0,
                 }
             )
-            score, cls, reasons = self.ml.score_telemetry(node["telemetry"])
+            score, cls, reasons, contributions = self.ml.score_telemetry(node["telemetry"])
             node["risk_score"] = score
             node["status"] = cls
             node["reasons"] = reasons
+            node["contributions"] = contributions
 
-            if node_id == "device-4":
+            if node_id == self.active_target_id:
                 self.nodes["hacker-c2"]["status"] = "safe"
                 self.nodes["hacker-c2"]["risk_score"] = 10
                 self.nodes["hacker-c2"]["reasons"] = []
                 for edge in self.edges:
-                    if edge["id"] in ("e-hacker-device4", "e-hacker-internet"):
+                    if edge["kind"] == "attack":
                         edge["status"] = "dormant"
-                    elif edge["source"] == "device-4" or edge["target"] == "device-4":
+                    elif edge["source"] == node_id or edge["target"] == node_id:
                         edge["status"] = "active"
                 self.scenario_stage = "resolved"
                 self.resolved_at = time.time()
@@ -564,14 +684,14 @@ class NetworkSimulator:
 
             self._add_event(
                 node_id,
-                f"RESOLVED: Hacker C2 tunnel terminated, malware purged on {node['label']}, safe Hub link restored.",
+                f"RESOLVED: Hacker C2 tunnel terminated, payload purged on {node['label']}, safe link restored.",
                 "success",
             )
             self._push_notification(
                 title=f"Issue Resolved: {node['label']} Clean",
                 message=(
                     f"Malicious session killed and credentials rotated on {node['label']}. "
-                    f"AI Risk Score dropped to {node['risk_score']}/100. Safely reconnected to Project File Hub."
+                    f"AI Risk Score dropped to {node['risk_score']}/100. Safely reconnected."
                 ),
                 severity="success",
                 node_id=node_id,
@@ -580,7 +700,6 @@ class NetworkSimulator:
             return self.get_state()
 
     def trigger_random_attack(self) -> Dict[str, Any]:
-        """Compromise a random non-core node on the broader network to test general AI detection."""
         with self._lock:
             candidates = [
                 nid for nid, n in self.nodes.items()
@@ -601,10 +720,11 @@ class NetworkSimulator:
                     "external_threat": 1,
                 }
             )
-            score, _, reasons = self.ml.score_telemetry(node["telemetry"])
+            score, _, reasons, contributions = self.ml.score_telemetry(node["telemetry"])
             node["risk_score"] = max(score, 86)
             node["status"] = "compromised"
             node["reasons"] = reasons
+            node["contributions"] = contributions
 
             self._add_event(
                 target_id,
@@ -625,9 +745,6 @@ class NetworkSimulator:
             for nid, node in self.nodes.items():
                 node["compromised"] = False
                 node["isolated"] = False
-                node["status"] = "safe"
-                node["risk_score"] = self.rng.randint(4, 15)
-                node["reasons"] = []
                 node["telemetry"].update(
                     {
                         "file_req_per_min": 12.0,
@@ -639,12 +756,16 @@ class NetworkSimulator:
                         "latency_ms": 14.0,
                     }
                 )
+                score, cls, reasons, contributions = self.ml.score_telemetry(node["telemetry"])
+                node["risk_score"] = score
+                node["status"] = cls
+                node["reasons"] = reasons
+                node["contributions"] = contributions
             for edge in self.edges:
-                if edge["kind"] == "attack" or edge["id"] == "e-hacker-internet":
-                    edge["status"] = "dormant"
-                else:
-                    edge["status"] = "active"
+                edge["status"] = "dormant" if edge["kind"] == "attack" else "active"
             self.scenario_stage = "normal"
+            self.active_attack_type = "exfiltration"
+            self.active_target_id = "device-4"
             self.attack_started_at = None
             self.isolated_at = None
             self.resolved_at = None
@@ -663,21 +784,21 @@ class NetworkSimulator:
 
     def get_security_report(self) -> Dict[str, Any]:
         with self._lock:
-            d4 = self.nodes["device-4"]
+            target = self.nodes.get(self.active_target_id, self.nodes["device-4"])
             hub = self.nodes["project-hub"]
             peers = [self.nodes["device-1"], self.nodes["device-2"], self.nodes["device-3"]]
             peers_safe = all(p["status"] == "safe" and not p["compromised"] for p in peers)
 
-            if d4["isolated"]:
-                containment = "CONTAINED — Device 4 Isolated"
+            if target["isolated"]:
+                containment = f"CONTAINED — {target['label']} Isolated"
                 hacker_access = "BLOCKED (0% Hub Access, 0% Lateral Movement)"
                 hub_status = "100% PROTECTED & OPERATIONAL"
-            elif d4["compromised"]:
-                containment = "ACTIVE THREAT — Isolation Required"
-                hacker_access = "EXPOSED — Device 4 actively requesting project files"
-                hub_status = "UNDER HIGH FILE TRAFFIC LOAD"
+            elif target["compromised"]:
+                containment = f"ACTIVE THREAT ({self.active_attack_type.upper()}) — Isolation Required"
+                hacker_access = f"EXPOSED — Active attack via {target['label']}"
+                hub_status = "UNDER ELEVATED SECURITY LOAD"
             elif self.scenario_stage == "resolved":
-                containment = "RESOLVED — Device 4 Remediated & Restored"
+                containment = f"RESOLVED — {target['label']} Remediated & Restored"
                 hacker_access = "TERMINATED (External C2 Tunnel Purged)"
                 hub_status = "100% PROTECTED & OPERATIONAL"
             else:
@@ -688,18 +809,19 @@ class NetworkSimulator:
             return {
                 "generated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
                 "scenario_stage": self.scenario_stage,
+                "attack_type": self.active_attack_type,
                 "containment_status": containment,
                 "hacker_access_status": hacker_access,
                 "hub_status": hub_status,
                 "hub_ip": hub["ip"],
                 "compromised_device": {
-                    "id": d4["id"],
-                    "label": d4["label"],
-                    "ip": d4["ip"],
-                    "risk_score": d4["risk_score"],
-                    "isolated": d4["isolated"],
-                    "compromised": d4["compromised"],
-                    "reasons": d4["reasons"],
+                    "id": target["id"],
+                    "label": target["label"],
+                    "ip": target["ip"],
+                    "risk_score": target["risk_score"],
+                    "isolated": target["isolated"],
+                    "compromised": target["compromised"],
+                    "reasons": target["reasons"],
                 },
                 "peer_devices_safe": peers_safe,
                 "peer_devices": [
@@ -734,6 +856,8 @@ class NetworkSimulator:
             return {
                 "timestamp": time.strftime("%H:%M:%S"),
                 "scenario_stage": self.scenario_stage,
+                "active_attack_type": self.active_attack_type,
+                "active_target_id": self.active_target_id,
                 "auto_isolate": self.auto_isolate,
                 "stats": {
                     "total_nodes": total,
@@ -743,12 +867,14 @@ class NetworkSimulator:
                     "isolated_nodes": isolated,
                     "threats_isolated_total": self.threats_isolated_count,
                     "files_protected": self.files_protected_count,
-                    "detection_accuracy": 98.7,
+                    "detection_accuracy": self.ml.validation_metrics["accuracy"],
                     "avg_detection_ms": self.detection_time_ms,
+                    "model_metrics": self.ml.validation_metrics,
                 },
                 "nodes": nodes_list,
                 "edges": self.edges,
                 "events": self.events,
+                "file_transfers": self.file_transfers,
                 "notifications": self.notifications,
                 "telemetry_history": self.telemetry_history,
                 "report": self.get_security_report(),

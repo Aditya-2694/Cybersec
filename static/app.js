@@ -1,13 +1,14 @@
 /**
  * Project Doomsday — Live Interactive Topology Canvas, Telemetry Chart,
- * Pop-up Notifications, AI Inspector, and Security Containment Report.
+ * Pop-up Notifications, AI Inspector w/ Feature Contributions, File Transfer Log,
+ * 3-Step Auto-Healing Playbook, and Exportable Security Containment Report.
  */
 
 const state = {
   data: null,
   selectedNodeId: "device-4",
   hoveredNodeId: null,
-  viewMode: "full", // full | hub
+  viewMode: "full",
   minRiskFilter: 0,
   scopeFilter: "all",
   seenNotifSeq: 0,
@@ -16,6 +17,7 @@ const state = {
   dragging: false,
   dragStart: { x: 0, y: 0 },
   animPhase: 0,
+  remediating: false,
 };
 
 const canvas = document.getElementById("topology-canvas");
@@ -99,11 +101,11 @@ function applyState(data) {
   updateScenarioBanner(data);
   updateHubClusterList(data);
   updateInspector(data);
+  updateTransferLog(data);
   updateEventFeed(data);
   drawTelemetryChart(data.telemetry_history || []);
   processNotifications(data.notifications || []);
 
-  // Keep report modal fresh if open
   if (!document.getElementById("report-modal").classList.contains("hidden")) {
     renderReportModal(data.report);
   }
@@ -118,34 +120,36 @@ function updateKPIs(data) {
   document.getElementById("kpi-suspicious").textContent = s.suspicious_nodes;
   document.getElementById("kpi-compromised").textContent = s.compromised_nodes;
   document.getElementById("kpi-isolated").textContent = s.isolated_nodes;
-  document.getElementById("kpi-acc").textContent = `${s.detection_accuracy}%`;
+  const mm = s.model_metrics;
+  document.getElementById("kpi-acc").textContent = mm
+    ? `${mm.f1_score}% / ${mm.accuracy}%`
+    : `${s.detection_accuracy}%`;
 }
 
 function updateScenarioBanner(data) {
   const pill = document.getElementById("stage-pill");
   const desc = document.getElementById("stage-desc");
   const hubTag = document.getElementById("hub-integrity-tag");
+  const targetNode = (data.nodes || []).find((n) => n.id === data.active_target_id);
+  const targetName = targetNode ? targetNode.label : "Device 4";
 
   pill.className = "stage-pill";
   if (data.scenario_stage === "attack_detected") {
     pill.classList.add("stage-attack");
-    pill.textContent = "ALERT: DEVICE 4 COMPROMISED";
-    desc.textContent =
-      "Hacker C2 connected to Device 4 via Internet — demanding abnormally high file traffic from Project File Hub!";
-    hubTag.textContent = "HIGH TRAFFIC LOAD";
+    pill.textContent = `ALERT [${(data.active_attack_type || "attack").toUpperCase()}]: ${targetName.toUpperCase()}`;
+    desc.textContent = `Active threat detected on ${targetName}. AI Defense evaluating containment...`;
+    hubTag.textContent = "ELEVATED LOAD";
     hubTag.className = "mini-tag danger";
   } else if (data.scenario_stage === "isolated") {
     pill.classList.add("stage-isolated");
-    pill.textContent = "CONTAINED: DEVICE 4 ISOLATED";
-    desc.textContent =
-      "Device 4 severed from Project File Hub. Hacker blocked from hub & peer devices. Ready to resolve Device 4.";
+    pill.textContent = `CONTAINED: ${targetName.toUpperCase()} ISOLATED`;
+    desc.textContent = `${targetName} severed from network. Project File Hub & peers protected. Ready to run Remediation Playbook.`;
     hubTag.textContent = "HUB PROTECTED";
     hubTag.className = "mini-tag safe";
   } else if (data.scenario_stage === "resolved") {
     pill.classList.add("stage-resolved");
-    pill.textContent = "RESOLVED: DEVICE 4 REMEDIATED";
-    desc.textContent =
-      "Hacker tunnel terminated, Device 4 cleaned, and safe file sharing restored with Project File Hub.";
+    pill.textContent = `RESOLVED: ${targetName.toUpperCase()} CLEAN`;
+    desc.textContent = `Hacker tunnel terminated, ${targetName} remediated, and safe Project File Hub link restored.`;
     hubTag.textContent = "HUB SECURE";
     hubTag.className = "mini-tag safe";
   } else {
@@ -200,19 +204,50 @@ function updateInspector(data) {
   const node = data.nodes.find((n) => n.id === state.selectedNodeId) || data.nodes[0];
   if (!node) return;
 
+  const mm = data.stats && data.stats.model_metrics;
+  if (mm) {
+    document.getElementById("model-metrics-tag").textContent = `F1 ${mm.f1_score}% · ${mm.avg_inference_ms}ms`;
+  }
+
   const tel = node.telemetry;
   const riskColor =
     node.risk_score >= 75 ? "#f87171" : node.risk_score >= 45 ? "#fbbf24" : "#2dd4bf";
 
+  const benchHtml = mm
+    ? `<div class="model-bench-strip" title="Validated against ${mm.samples_tested} labeled test vectors">
+        <div><span>Accuracy</span><strong>${mm.accuracy}%</strong></div>
+        <div><span>Precision</span><strong>${mm.precision}%</strong></div>
+        <div><span>Recall</span><strong>${mm.recall}%</strong></div>
+        <div><span>F1 Score</span><strong>${mm.f1_score}%</strong></div>
+      </div>`
+    : "";
+
+  const contribs = (node.contributions || []).filter((c) => c.pct > 0);
+  const contribHtml = contribs.length
+    ? `<div style="font-size:11px;font-weight:700;color:#94a3b8;margin-top:4px;">FEATURE CONTRIBUTION BREAKDOWN</div>
+       <div class="contrib-list">
+         ${contribs
+           .map(
+             (c) => `
+           <div class="contrib-row">
+             <div class="contrib-head"><span>${c.label} (${c.value})</span><strong>+${c.pct}%</strong></div>
+             <div class="contrib-bar-bg"><div class="contrib-bar-fill" style="width:${c.pct}%"></div></div>
+           </div>`
+           )
+           .join("")}
+       </div>`
+    : "";
+
   const reasonsHtml =
     node.reasons && node.reasons.length
       ? `<ul class="reasons-list">${node.reasons.map((r) => `<li>${r}</li>`).join("")}</ul>`
-      : `<div style="color:#94a3b8;font-size:11px;margin:6px 0 10px;">No behavioral anomalies detected by Isolation Forest.</div>`;
+      : `<div style="color:#94a3b8;font-size:11px;margin:6px 0 8px;">No behavioral anomalies detected by Isolation Forest.</div>`;
 
   const showIsolate = !node.isolated && node.id !== "project-hub" && node.id !== "hacker-c2";
   const showResolve = node.compromised || node.isolated;
 
   box.innerHTML = `
+    ${benchHtml}
     <div class="insp-top">
       <div>
         <div style="font-weight:700;font-size:14px;">${node.label}</div>
@@ -226,14 +261,42 @@ function updateInspector(data) {
       <div class="insp-metric"><span>Failed Logins</span><strong>${tel.failed_logins}</strong></div>
       <div class="insp-metric"><span>Status</span><strong style="text-transform:uppercase;">${node.status}</strong></div>
     </div>
+    ${contribHtml}
     <div style="font-size:11px;font-weight:700;color:#94a3b8;">AI EXPLAINABILITY</div>
     ${reasonsHtml}
     <div class="insp-actions">
       ${showIsolate ? `<button class="btn btn-isolate" onclick="isolateNode('${node.id}')">🛡️ Isolate Node</button>` : ""}
-      ${showResolve ? `<button class="btn btn-resolve" onclick="resolveNode('${node.id}')">✅ Resolve Issue</button>` : ""}
+      ${showResolve ? `<button class="btn btn-resolve" onclick="runRemediationPlaybook('${node.id}')">✅ Resolve Issue</button>` : ""}
       ${node.isolated && !node.compromised ? `<button class="btn btn-secondary" onclick="restoreNode('${node.id}')">🔗 Restore Link</button>` : ""}
     </div>
   `;
+}
+
+function updateTransferLog(data) {
+  const el = document.getElementById("transfer-log");
+  const list = data.file_transfers || [];
+  el.innerHTML = list
+    .slice(0, 12)
+    .map((tx) => {
+      const cls = tx.outcome.includes("DENIED")
+        ? "tx-denied"
+        : tx.outcome.includes("FLAGGED")
+        ? "tx-flagged"
+        : "";
+      const outColor = tx.outcome.includes("DENIED")
+        ? "#fca5a5"
+        : tx.outcome.includes("FLAGGED")
+        ? "#fcd34d"
+        : "#5eead4";
+      return `
+        <div class="transfer-row ${cls}">
+          <div>
+            <strong>${tx.device}</strong> · ${tx.action} <code>${tx.file}</code> (${tx.size})
+          </div>
+          <span class="tx-outcome" style="color:${outColor};">${tx.outcome}</span>
+        </div>`;
+    })
+    .join("");
 }
 
 function updateEventFeed(data) {
@@ -242,7 +305,7 @@ function updateEventFeed(data) {
   document.getElementById("event-count-tag").textContent = `${events.length} events`;
 
   feed.innerHTML = events
-    .slice(0, 22)
+    .slice(0, 20)
     .map(
       (ev) => `
       <div class="event-item sev-${ev.severity}">
@@ -251,6 +314,48 @@ function updateEventFeed(data) {
       </div>`
     )
     .join("");
+}
+
+/* ---------------- 3-Step Auto-Healing Remediation Playbook ---------------- */
+
+async function runRemediationPlaybook(nodeId) {
+  if (state.remediating) return;
+  const targetId = nodeId || (state.data && state.data.active_target_id) || "device-4";
+  state.selectedNodeId = targetId;
+  state.remediating = true;
+
+  const box = document.getElementById("playbook-container");
+  const steps = [
+    "1. Killing Hacker C2 Socket (185.220.101.42) & dropping sessions",
+    "2. Purging malicious payload & rotating Project Hub access tokens",
+    "3. Re-verifying ML baseline (<20 Risk) & restoring safe Hub link",
+  ];
+
+  box.classList.remove("hidden");
+  const renderPlaybook = (activeIdx) => {
+    box.innerHTML = `
+      <div class="playbook-title">AUTO-HEALING REMEDIATION PLAYBOOK (${targetId.toUpperCase()})</div>
+      ${steps
+        .map((label, i) => {
+          const cls = i < activeIdx ? "done" : i === activeIdx ? "active" : "";
+          const icon = i < activeIdx ? "✔" : i === activeIdx ? "⏳" : "○";
+          return `<div class="play-step ${cls}">${icon} ${label}</div>`;
+        })
+        .join("")}
+    `;
+  };
+
+  renderPlaybook(0);
+  await new Promise((r) => setTimeout(r, 450));
+  renderPlaybook(1);
+  await new Promise((r) => setTimeout(r, 450));
+  renderPlaybook(2);
+  await new Promise((r) => setTimeout(r, 450));
+
+  await apiPost("/api/resolve", { node_id: targetId });
+  renderPlaybook(3);
+  state.remediating = false;
+  setTimeout(() => box.classList.add("hidden"), 3500);
 }
 
 /* ---------------- Pop-up Notifications ---------------- */
@@ -281,7 +386,7 @@ function showToast(notif) {
   }
   if (notif.action === "view_report") {
     actionBtns += `<button class="btn btn-report" onclick="openReportModal()">📋 Check Security Report</button>`;
-    actionBtns += `<button class="btn btn-resolve" onclick="resolveNode('${notif.node_id}')">✅ Resolve Issue</button>`;
+    actionBtns += `<button class="btn btn-resolve" onclick="runRemediationPlaybook('${notif.node_id}')">✅ Resolve Issue</button>`;
   }
   actionBtns += `<button class="btn btn-secondary" onclick="this.closest('.toast').remove()">Dismiss</button>`;
 
@@ -295,17 +400,15 @@ function showToast(notif) {
   `;
 
   container.prepend(toast);
-  // Keep at most 3 toasts visible
   while (container.children.length > 3) {
     container.lastElementChild.remove();
   }
-  // Auto-dismiss info/success toasts after 12s
   if (notif.severity === "success") {
     setTimeout(() => toast.remove(), 12000);
   }
 }
 
-/* ---------------- Security Report Modal ---------------- */
+/* ---------------- Security Report Modal & Export ---------------- */
 
 function openReportModal() {
   if (state.data && state.data.report) {
@@ -316,6 +419,22 @@ function openReportModal() {
 
 function closeReportModal() {
   document.getElementById("report-modal").classList.add("hidden");
+}
+
+function exportReportJson() {
+  if (!state.data || !state.data.report) return;
+  const payload = {
+    report: state.data.report,
+    model_metrics: state.data.stats.model_metrics,
+    recent_file_transfers: state.data.file_transfers,
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `project-doomsday-report-${Date.now()}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 function renderReportModal(report) {
@@ -341,6 +460,7 @@ function renderReportModal(report) {
   document.getElementById("report-body").innerHTML = `
     <div class="report-banner ${isDanger ? "danger" : ""}">
       <strong>Containment Status:</strong> ${report.containment_status}<br/>
+      <strong>Attack Vector:</strong> ${(report.attack_type || "exfiltration").toUpperCase()}<br/>
       <strong>Hacker Access Verification:</strong> ${report.hacker_access_status}<br/>
       <strong>Project File Hub (${report.hub_ip}):</strong> ${report.hub_status}
     </div>
@@ -349,7 +469,7 @@ function renderReportModal(report) {
       <div class="report-box">
         <h4>Target Node (${d4.label})</h4>
         <div>IP: <strong>${d4.ip}</strong></div>
-        <div>Isolated from Hub: <strong>${d4.isolated ? "YES (Quarantined)" : "NO"}</strong></div>
+        <div>Isolated: <strong>${d4.isolated ? "YES (Quarantined)" : "NO"}</strong></div>
         <div>ML Risk Score: <strong>${d4.risk_score}/100</strong></div>
       </div>
       <div class="report-box">
@@ -387,20 +507,19 @@ function renderReportModal(report) {
 
 function drawTelemetryChart(history) {
   const w = chartCanvas.clientWidth || 330;
-  const h = 130;
+  const h = 120;
   if (chartCanvas.width !== w) chartCanvas.width = w;
   chartCanvas.height = h;
 
   chartCtx.clearRect(0, 0, w, h);
   if (!history.length) return;
 
-  const pad = { l: 34, r: 10, t: 14, b: 20 };
+  const pad = { l: 34, r: 10, t: 14, b: 18 };
   const pw = w - pad.l - pad.r;
   const ph = h - pad.t - pad.b;
 
   const maxVal = Math.max(60, ...history.map((d) => Math.max(d.device4_req, d.total_mbps)));
 
-  // Grid
   chartCtx.strokeStyle = "#1e293b";
   chartCtx.lineWidth = 1;
   for (let i = 0; i <= 3; i++) {
@@ -411,7 +530,6 @@ function drawTelemetryChart(history) {
     chartCtx.stroke();
   }
 
-  // Draw helper
   const drawSeries = (getter, color) => {
     chartCtx.strokeStyle = color;
     chartCtx.lineWidth = 2;
@@ -428,7 +546,6 @@ function drawTelemetryChart(history) {
   drawSeries((d) => d.total_mbps, "#2dd4bf");
   drawSeries((d) => d.device4_req, "#f59e0b");
 
-  // Legend & Y axis
   chartCtx.fillStyle = "#94a3b8";
   chartCtx.font = "10px Segoe UI";
   chartCtx.fillText(Math.round(maxVal), 4, pad.t + 8);
@@ -437,7 +554,7 @@ function drawTelemetryChart(history) {
   chartCtx.fillStyle = "#2dd4bf";
   chartCtx.fillText("● Net MB/s", pad.l + 4, 11);
   chartCtx.fillStyle = "#f59e0b";
-  chartCtx.fillText("● Device 4 File Req/m", pad.l + 76, 11);
+  chartCtx.fillText("● Target Req/m", pad.l + 76, 11);
 }
 
 /* ---------------- Topology Canvas Renderer ---------------- */
@@ -448,17 +565,20 @@ function fitCameraToMode(mode) {
   if (!cw || !ch) return;
 
   if (mode === "hub") {
-    // Focus cleanly on Project File Hub + Devices 1-4 + Hacker C2 above bottom legend
-    const cx = 980;
-    const cy = 495;
-    const scale = Math.min(cw / 740, ch / 470);
+    // Generous right & bottom padding so Hacker C2 (x=1265) and Device 3 (y=550) never clip or overlap legend
+    const minX = 765;
+    const maxX = 1345;
+    const minY = 300;
+    const maxY = 610;
+    const cx = (minX + maxX) / 2;
+    const cy = (minY + maxY) / 2;
+    const scale = Math.min((cw - 60) / (maxX - minX), (ch - 135) / (maxY - minY));
     state.targetCamera = {
-      x: cw / 2 - cx * scale + 55,
-      y: ch / 2 - cy * scale - 25,
+      x: cw / 2 - cx * scale,
+      y: (ch - 85) / 2 - cy * scale - 6,
       scale,
     };
   } else {
-    // Fit entire 1400x820 radial topology
     const scale = Math.min((cw - 40) / 1180, (ch - 70) / 680);
     const cx = 740;
     const cy = 415;
@@ -476,13 +596,6 @@ function resizeCanvas() {
   canvas.width = rect.width;
   canvas.height = rect.height;
   fitCameraToMode(state.viewMode);
-}
-
-function worldToScreen(wx, wy) {
-  return {
-    x: wx * state.camera.scale + state.camera.x,
-    y: wy * state.camera.scale + state.camera.y,
-  };
 }
 
 function screenToWorld(sx, sy) {
@@ -518,7 +631,6 @@ function getNodeColors(node) {
   if (node.node_type === "unmanaged") {
     return { fill: "#475569", ring: "#94a3b8", glow: null };
   }
-  // External / Normal nodes with characteristic amber/gold rings like the reference image
   const hasAmberHalo = node.cluster === "fan-a" || node.cluster === "fan-b" || node.cluster === "bridge";
   return {
     fill: "#1fd6bf",
@@ -534,7 +646,6 @@ function drawNodeGlyph(c, node, r) {
   c.lineWidth = 1.5;
 
   if (node.host_type === "hacker") {
-    // Alert triangle
     c.beginPath();
     c.moveTo(0, -r * 0.52);
     c.lineTo(r * 0.5, r * 0.42);
@@ -542,21 +653,18 @@ function drawNodeGlyph(c, node, r) {
     c.closePath();
     c.stroke();
   } else if (node.host_type === "fileserver") {
-    // Folder / Hub box
     c.strokeRect(-r * 0.45, -r * 0.32, r * 0.9, r * 0.65);
     c.beginPath();
     c.moveTo(-r * 0.45, -r * 0.08);
     c.lineTo(r * 0.45, -r * 0.08);
     c.stroke();
   } else if (node.host_type === "workstation" && node.is_project_core) {
-    // Monitor
     c.strokeRect(-r * 0.42, -r * 0.36, r * 0.84, r * 0.55);
     c.beginPath();
     c.moveTo(-r * 0.25, r * 0.35);
     c.lineTo(r * 0.25, r * 0.35);
     c.stroke();
   } else if (node.cluster === "fan-a" || node.cluster === "bridge") {
-    // Subtle inner triangle glyph matching reference image
     c.beginPath();
     c.moveTo(0, -r * 0.42);
     c.lineTo(r * 0.38, r * 0.32);
@@ -576,7 +684,6 @@ function renderTopology() {
     return;
   }
 
-  // Smooth camera interpolation
   state.camera.x += (state.targetCamera.x - state.camera.x) * 0.16;
   state.camera.y += (state.targetCamera.y - state.camera.y) * 0.16;
   state.camera.scale += (state.targetCamera.scale - state.camera.scale) * 0.16;
@@ -599,7 +706,6 @@ function renderTopology() {
   ctx.translate(state.camera.x, state.camera.y);
   ctx.scale(state.camera.scale, state.camera.scale);
 
-  // Subtle highlight zone around Project File Hub & 4 Devices
   if (visibleNodeIds.has("project-hub")) {
     ctx.save();
     ctx.strokeStyle = "rgba(59, 130, 246, 0.28)";
@@ -617,7 +723,6 @@ function renderTopology() {
     ctx.restore();
   }
 
-  // 1. Draw Edges
   for (const e of edges) {
     if (e.status === "dormant") continue;
     if (!visibleNodeIds.has(e.source) || !visibleNodeIds.has(e.target)) continue;
@@ -650,8 +755,7 @@ function renderTopology() {
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Blocked badge on severed hub links
-    if (e.status === "blocked" && (e.kind === "project" || e.source === "device-4" || e.target === "device-4")) {
+    if (e.status === "blocked" && (e.kind === "project" || e.source === "device-4" || e.target === "device-4" || e.id.startsWith("e-brute-"))) {
       const mx = (s.x + t.x) / 2;
       const my = (s.y + t.y) / 2;
       ctx.fillStyle = "#7f1d1d";
@@ -667,7 +771,6 @@ function renderTopology() {
       ctx.fillText("ISOLATED", mx, my + 3);
     }
 
-    // Animated traffic packets on active project & attack links
     if (e.status === "active" && e.kind === "project") {
       const p = (state.animPhase * 0.65) % 1;
       const px = s.x + (t.x - s.x) * p;
@@ -690,7 +793,6 @@ function renderTopology() {
     ctx.restore();
   }
 
-  // 2. Draw Nodes
   for (const node of nodes) {
     if (!visibleNodeIds.has(node.id)) continue;
     const r = getNodeRadius(node);
@@ -701,7 +803,6 @@ function renderTopology() {
     ctx.save();
     ctx.translate(node.x, node.y);
 
-    // Pulsing threat halo
     if (node.status === "compromised") {
       const pulseR = r + 5 + Math.sin(state.animPhase * 4) * 3;
       ctx.strokeStyle = "rgba(239, 68, 68, 0.75)";
@@ -711,7 +812,6 @@ function renderTopology() {
       ctx.stroke();
     }
 
-    // Outer ring (amber/cyan/selection)
     if (isSelected || isHovered) {
       ctx.strokeStyle = "#ffffff";
       ctx.lineWidth = 3;
@@ -739,10 +839,9 @@ function renderTopology() {
 
     drawNodeGlyph(ctx, node, r);
 
-    // Labels for key infrastructure & Project Core
     const showLabel =
       node.is_project_core ||
-      ["dev-nat", "dev-vpc", "dev-internet-a", "dev-internet-b"].includes(node.id) ||
+      ["dev-nat", "dev-vpc", "dev-internet-a", "dev-internet-b", "core-hub-a", "core-hub-b"].includes(node.id) ||
       isHovered ||
       isSelected;
 
@@ -854,27 +953,46 @@ canvas.addEventListener(
 window.isolateNode = (id) => apiPost("/api/isolate", { node_id: id });
 window.restoreNode = (id) => apiPost("/api/restore", { node_id: id });
 window.resolveNode = (id) => apiPost("/api/resolve", { node_id: id });
+window.runRemediationPlaybook = runRemediationPlaybook;
 window.openReportModal = openReportModal;
 
 document.getElementById("btn-sim-attack").onclick = () => {
-  state.selectedNodeId = "device-4";
-  apiPost("/api/simulate/attack");
+  const scenario = document.getElementById("attack-scenario-select").value || "exfiltration";
+  state.selectedNodeId =
+    scenario === "bruteforce" ? "dev-internet-a" : scenario === "ddos" ? "core-hub-a" : "device-4";
+  apiPost("/api/simulate/attack", { scenario });
 };
-document.getElementById("btn-isolate-d4").onclick = () => apiPost("/api/isolate", { node_id: "device-4" });
-document.getElementById("btn-resolve-d4").onclick = () => apiPost("/api/resolve", { node_id: "device-4" });
+document.getElementById("btn-isolate-d4").onclick = () => {
+  const tid = (state.data && state.data.active_target_id) || "device-4";
+  apiPost("/api/isolate", { node_id: tid });
+};
+document.getElementById("btn-resolve-d4").onclick = () => {
+  const tid = (state.data && state.data.active_target_id) || "device-4";
+  runRemediationPlaybook(tid);
+};
 document.getElementById("btn-random-attack").onclick = () => apiPost("/api/simulate/random-attack");
 document.getElementById("btn-reset").onclick = () => apiPost("/api/reset");
 
 document.getElementById("btn-open-report").onclick = openReportModal;
 document.getElementById("btn-close-report").onclick = closeReportModal;
 document.getElementById("modal-btn-close").onclick = closeReportModal;
+document.getElementById("modal-btn-export-json").onclick = exportReportJson;
+document.getElementById("modal-btn-print").onclick = () => window.print();
 document.getElementById("modal-btn-resolve").onclick = async () => {
-  await apiPost("/api/resolve", { node_id: "device-4" });
+  const tid = (state.data && state.data.active_target_id) || "device-4";
+  await runRemediationPlaybook(tid);
   openReportModal();
 };
 
 document.getElementById("toggle-auto-isolate").onchange = (e) => {
   apiPost("/api/auto-isolate", { enabled: e.target.checked });
+};
+
+document.getElementById("btn-toggle-sidebar").onclick = () => {
+  const ws = document.getElementById("workspace");
+  const collapsed = ws.classList.toggle("sidebar-collapsed");
+  document.getElementById("btn-toggle-sidebar").textContent = collapsed ? "⇄ Show Panel" : "⇄ Hide Panel";
+  setTimeout(resizeCanvas, 220);
 };
 
 document.getElementById("view-full").onclick = () => {

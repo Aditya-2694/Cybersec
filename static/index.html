@@ -43,9 +43,9 @@
         <span class="kpi-label">Isolated</span>
         <span class="kpi-val" id="kpi-isolated">0</span>
       </div>
-      <div class="kpi-card">
-        <span class="kpi-label">ML Accuracy</span>
-        <span class="kpi-val" id="kpi-acc">98.7%</span>
+      <div class="kpi-card" title="Computed live by validating Isolation Forest against 140 labeled vectors">
+        <span class="kpi-label">ML F1 / Acc</span>
+        <span class="kpi-val" id="kpi-acc">--</span>
       </div>
     </div>
   </header>
@@ -58,20 +58,26 @@
     </div>
 
     <div class="action-buttons">
-      <button class="btn btn-attack" id="btn-sim-attack" title="Simulate Hacker connecting to Device 4 and demanding high file traffic">
-        ⚡ Simulate Device 4 Compromise
+      <select id="attack-scenario-select" class="scenario-select" title="Choose simulated cyberattack type">
+        <option value="exfiltration">File Exfiltration (Device 4 → Hub)</option>
+        <option value="worm">Lateral Worm Spread (Device 4 → Devices 1–3)</option>
+        <option value="bruteforce">Brute-Force / Credential Stuffing (Dev Internet A → Hub)</option>
+        <option value="ddos">DDoS / Flood (Core Hub Alpha / Beta)</option>
+      </select>
+      <button class="btn btn-attack" id="btn-sim-attack" title="Launch selected cyberattack scenario">
+        ⚡ Launch Attack
       </button>
-      <button class="btn btn-isolate" id="btn-isolate-d4" title="Isolate Device 4 from Project File Hub">
-        🛡️ Isolate Device 4
+      <button class="btn btn-isolate" id="btn-isolate-d4" title="Isolate active threat node">
+        🛡️ Isolate Threat
       </button>
       <button class="btn btn-report" id="btn-open-report" title="Inspect Security Containment Report">
         📋 Security Report
       </button>
-      <button class="btn btn-resolve" id="btn-resolve-d4" title="Kill Hacker tunnel, clean Device 4, and restore Hub connection">
-        ✅ Resolve Issue (Device 4)
+      <button class="btn btn-resolve" id="btn-resolve-d4" title="Run 3-step auto-healing playbook on compromised node">
+        ✅ Resolve Issue
       </button>
       <button class="btn btn-secondary" id="btn-random-attack" title="Simulate an anomaly on a random node in the network">
-        🎯 Random Node Threat
+        🎯 Random Node
       </button>
       <button class="btn btn-ghost" id="btn-reset" title="Reset full network simulation">
         ↺ Reset
@@ -80,7 +86,7 @@
   </section>
 
   <!-- Main Workspace -->
-  <main class="workspace">
+  <main class="workspace" id="workspace">
     <!-- Left / Center: Interactive Network Topology Map -->
     <section class="map-panel">
       <div class="map-toolbar">
@@ -97,6 +103,7 @@
           <button class="icon-btn" id="btn-zoom-in" title="Zoom In">+</button>
           <button class="icon-btn" id="btn-zoom-out" title="Zoom Out">−</button>
           <button class="icon-btn" id="btn-zoom-fit" title="Fit View">⌖</button>
+          <button class="tab-btn" id="btn-toggle-sidebar" title="Collapse or expand right command sidebar">⇄ Hide Panel</button>
         </div>
       </div>
 
@@ -106,7 +113,7 @@
         <!-- Hover Tooltip -->
         <div class="node-tooltip hidden" id="node-tooltip"></div>
 
-        <!-- Bottom-Left Legend (matching reference image) -->
+        <!-- Bottom-Left Legend -->
         <div class="legend-box">
           <div class="legend-col">
             <div class="legend-heading">Node Type:</div>
@@ -136,7 +143,7 @@
           </div>
         </div>
 
-        <!-- Bottom-Right Filter Bar (matching reference image) -->
+        <!-- Bottom-Right Filter Bar -->
         <div class="filter-bar">
           <label class="filter-group">
             <span>Risk:</span>
@@ -164,28 +171,34 @@
       </div>
     </section>
 
-    <!-- Right: Monitoring, AI Inspector, Telemetry & Event Feed -->
-    <aside class="sidebar">
+    <!-- Right: Monitoring, AI Inspector, Model Benchmarks, Hub Transfers & Event Feed -->
+    <aside class="sidebar" id="sidebar">
       <!-- Project File Hub & 4 Devices Live Monitor -->
       <div class="panel-card">
         <div class="panel-header">
           <h3>Project File Hub (4-Device Cluster)</h3>
           <span class="mini-tag" id="hub-integrity-tag">HUB SECURE</span>
         </div>
-        <div class="hub-devices-list" id="hub-devices-list">
-          <!-- Populated dynamically -->
-        </div>
+        <div class="hub-devices-list" id="hub-devices-list"></div>
       </div>
 
-      <!-- AI Threat Analysis Inspector -->
+      <!-- AI Threat Analysis Inspector + Feature Contributions + Remediation Playbook -->
       <div class="panel-card">
         <div class="panel-header">
           <h3>AI Threat Inspector</h3>
-          <span class="mini-tag">Isolation Forest</span>
+          <span class="mini-tag" id="model-metrics-tag">Isolation Forest</span>
         </div>
-        <div id="node-inspector" class="inspector-body">
-          <!-- Populated dynamically -->
+        <div id="node-inspector" class="inspector-body"></div>
+        <div id="playbook-container" class="playbook-box hidden"></div>
+      </div>
+
+      <!-- Live Project Hub File Transfer Log -->
+      <div class="panel-card">
+        <div class="panel-header">
+          <h3>Project Hub File Transfer Log</h3>
+          <span class="mini-tag">Firewall Audit</span>
         </div>
+        <div class="transfer-log" id="transfer-log"></div>
       </div>
 
       <!-- Real-Time Telemetry Graph -->
@@ -194,7 +207,7 @@
           <h3>Live Traffic &amp; File Demand</h3>
           <span class="mini-tag">Real-Time</span>
         </div>
-        <canvas id="telemetry-chart" height="130"></canvas>
+        <canvas id="telemetry-chart" height="120"></canvas>
       </div>
 
       <!-- Live Security Event Feed -->
@@ -221,12 +234,12 @@
         </div>
         <button class="modal-close" id="btn-close-report" aria-label="Close report">✕</button>
       </div>
-      <div class="modal-body" id="report-body">
-        <!-- Populated dynamically -->
-      </div>
+      <div class="modal-body" id="report-body"></div>
       <div class="modal-footer">
-        <button class="btn btn-resolve" id="modal-btn-resolve">✅ Resolve Issue in Device 4</button>
-        <button class="btn btn-secondary" id="modal-btn-close">Close Report</button>
+        <button class="btn btn-secondary" id="modal-btn-export-json">⬇ Export JSON</button>
+        <button class="btn btn-report" id="modal-btn-print">🖨 Print / Save PDF</button>
+        <button class="btn btn-resolve" id="modal-btn-resolve">✅ Resolve Issue</button>
+        <button class="btn btn-ghost" id="modal-btn-close">Close</button>
       </div>
     </div>
   </div>

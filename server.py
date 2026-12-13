@@ -98,7 +98,8 @@ class DoomsdayHandler(BaseHTTPRequestHandler):
         body = self._read_json_body()
 
         if path == "/api/simulate/attack":
-            self._send_json(SIM.trigger_device4_attack())
+            scenario = body.get("scenario", "exfiltration")
+            self._send_json(SIM.trigger_attack(scenario))
         elif path == "/api/simulate/random-attack":
             self._send_json(SIM.trigger_random_attack())
         elif path == "/api/isolate":
