@@ -1,5 +1,7 @@
 __pycache__/
 *.pyc
-*.py
+/*.py
+agent/
 .git/
 README.md
+CHANGES.md

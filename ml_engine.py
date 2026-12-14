@@ -47,9 +47,10 @@ class _ITreeNode:
 class IsolationForestModel:
     """Lightweight Isolation Forest trained on normal network telemetry baselines."""
 
-    def __init__(self, n_trees: int = 45, sample_size: int = 64, seed: int = 42):
+    def __init__(self, n_trees: int = 45, sample_size: int = 64, seed: int = 42, profile: str = "simulated"):
         self.n_trees = n_trees
         self.sample_size = sample_size
+        self.profile = profile
         self.rng = random.Random(seed)
         self.trees: List[_ITreeNode] = []
         self.height_limit = math.ceil(math.log2(max(sample_size, 2)))
@@ -61,10 +62,16 @@ class IsolationForestModel:
     def _generate_normal_training_data(self, count: int = 256) -> List[List[float]]:
         rows: List[List[float]] = []
         for _ in range(count):
-            file_req = max(1.0, self.rng.gauss(12.0, 4.0))
-            outbound = max(0.2, self.rng.gauss(1.6, 0.6))
-            failed_logins = float(max(0, int(self.rng.expovariate(2.5))))
-            ext_conns = float(max(0, int(self.rng.gauss(0.4, 0.5))))
+            if self.profile == "real_host":
+                file_req = max(1.0, self.rng.gauss(14.0, 7.0))
+                outbound = max(0.1, self.rng.gauss(2.2, 1.8))
+                failed_logins = float(max(0, int(self.rng.expovariate(2.5))))
+                ext_conns = float(max(0, int(self.rng.gauss(24.0, 14.0))))
+            else:
+                file_req = max(1.0, self.rng.gauss(12.0, 4.0))
+                outbound = max(0.2, self.rng.gauss(1.6, 0.6))
+                failed_logins = float(max(0, int(self.rng.expovariate(2.5))))
+                ext_conns = float(max(0, int(self.rng.gauss(0.4, 0.5))))
             rows.append([file_req, outbound, failed_logins, ext_conns])
         return rows
 
@@ -166,7 +173,9 @@ class IsolationForestModel:
             )
         if telemetry.get("external_connections", 0) >= 1 and telemetry.get("external_threat", 0):
             reasons.append("Unauthorized external Internet/Hacker C2 tunnel detected")
-        elif telemetry.get("external_connections", 0) >= 2:
+        elif self.profile == "real_host" and telemetry.get("external_connections", 0) >= 85:
+            reasons.append(f"Unusual external socket burst: {int(telemetry['external_connections'])} active")
+        elif self.profile != "real_host" and telemetry.get("external_connections", 0) >= 2:
             reasons.append(f"Unusual external connections: {int(telemetry['external_connections'])} active")
         if telemetry.get("failed_logins", 0) >= 3:
             reasons.append(f"Repeated authentication probes: {int(telemetry['failed_logins'])} failed attempts")

@@ -1,25 +1,29 @@
 # Project Doomsday — AI-Powered Network Defense Command Center
 
-A live cybersecurity command-center prototype featuring a **133-node radial network topology**, **Isolation Forest ML anomaly detection**, **automated/manual node isolation**, **pop-up threat notifications**, **security containment reporting**, and **issue remediation** — built around a 4-device **Project File Hub** collaboration scenario.
+A dual-mode cybersecurity command center featuring:
+1. **Simulated Data Section** — 133-node radial topology, 4 selectable cyberattack scenarios (`File Exfiltration`, `Lateral Worm Spread`, `Brute-Force`, `DDoS Flood`), Project Hub file transfer audit log, Isolation Forest feature contributions, 3-step auto-healing playbook, and exportable Security Containment Reports.
+2. **Real Devices Section (Live Agents)** — Lightweight zero-dependency Python host monitoring & defense agent (`agent/doomsday_agent.py`) for authorized computers.
 
-## Features
-- **Live Network Monitoring:** Real-time telemetry across 133 nodes (`file_req_per_min`, `outbound_mbps`, `failed_logins`, `latency_ms`).
-- **AI/ML Anomaly Detection:** Pure Isolation Forest + behavioral Z-score scoring (`0–100` risk score) with explainable threat reasons.
-- **4-Device Hub Compromise Scenario:**
-  1. Devices 1–4 share project files normally via `Project File Hub`.
-  2. External `Hacker C2` compromises `Device 4`, triggering an abnormal spike in file requests (`486 req/min`).
-  3. AI flags `Device 4`, fires a pop-up alert, and isolates `Device 4` from `Project File Hub`.
-  4. **Security Containment Report** verifies `0%` Hacker Hub access and `100%` safety for Devices 1–3.
-  5. **Resolve Issue (Device 4)** kills the Hacker tunnel, cleans the node, and safely restores its Hub link.
+## How Real Devices Mode Works (6-Step Pipeline)
+1. **Authorize & Install Agent:** Enroll a new computer in the **Real Devices** tab to generate a Bearer token + HMAC-SHA256 signing secret and install/run `agent/doomsday_agent.py`.
+2. **Collect Security Data:** The agent collects real CPU/RAM, network byte rates (`outbound_mbps` / `inbound_mbps`), established external sockets, connection churn, and readable failed logon attempts.
+3. **Securely Send to Central Server:** Every payload is timestamped and HMAC-SHA256 signed before posting to `/api/real/telemetry`.
+4. **AI Analysis:** The central **Isolation Forest** (`ml_engine.py`) evaluates incoming telemetry and assigns a `0–100` risk score with explainable feature contributions.
+5. **Live Dashboard & Alerts:** Suspicious and compromised real devices are highlighted on the live Real-Host Mesh, table, and pop-up toast notifications.
+6. **Autonomous Defense:** When enabled, the central AI queues signed `ISOLATE` / `RESOLVE` commands back to the agent, which enters local quarantine (and optionally applies OS firewall block rules via `--enforce-firewall`) and sends signed execution ACKs.
 
-## Run Locally (Python Backend)
+## Run Locally (Simulated + Real Devices Central Server)
 ```bash
 python server.py
 ```
 Open `http://127.0.0.1:8050`.
 
+To test the Real Devices pipeline on an authorized computer:
+```bash
+python agent/doomsday_agent.py --server http://127.0.0.1:8050 --device-id <ID> --token <TOKEN> --secret <SECRET>
+# Optional authorized anomaly test: add --test-anomaly
+# Optional real OS firewall block on ISOLATE (requires admin/root): add --enforce-firewall
+```
+
 ## Deploy to Vercel via GitHub
-1. Push this repository (`D:\VM\cs`) to GitHub.
-2. Go to [Vercel](https://vercel.com/new) and import the GitHub repository.
-3. Keep the defaults (`vercel.json` automatically sets `framework: null`, `buildCommand: null`, `outputDirectory: "static"`).
-4. Click **Deploy** — when hosted statically on Vercel, the dashboard automatically runs the built-in client-side Isolation Forest & Network Simulator (`static/sim_client.js`) with zero backend cold starts or state loss.
+Push to GitHub and deploy with `vercel.json` (`outputDirectory: "static"`). On Vercel static hosting, **Simulated Data** runs natively via `static/sim_client.js`, while **Real Devices** can point to your running Central Python Server URL.

@@ -577,6 +577,52 @@ class NetworkSimulator:
         for edge in self.edges:
             edge["status"] = "dormant" if edge["kind"] == "attack" else "active"
 
+    def _scenario_copy(self, node: Dict[str, Any], mode_txt: str = "") -> Dict[str, str]:
+        """Scenario-aware notification/event copy so messages always match the active attack."""
+        label = node["label"]
+        risk = node["risk_score"]
+        generic = {
+            "title": f"{label} Isolated — Segment Secured",
+            "toast_msg": f"{label} has been quarantined. All traffic to and from it is dropped and the segment is cut off from the network. View Security Report.",
+            "event_msg": f"{label} {mode_txt}. All traffic to/from the node dropped; segment cut from the network.",
+            "res_event": f"RESOLVED: Anomalous traffic cleared on {label}, normal routing restored.",
+            "res_toast_msg": f"Malicious session killed and credentials rotated on {label}. AI Risk Score dropped to {risk}/100. Safely reconnected.",
+        }
+        if node["id"] != self.active_target_id or self.attack_started_at is None or self.scenario_stage == "normal":
+            return generic
+
+        copy_by_scenario = {
+            "exfiltration": {
+                "title": f"{label} Isolated — Exfiltration Stopped",
+                "toast_msg": f"{label} has been quarantined. Bulk pulls from Project File Hub are denied at the firewall and the C2 tunnel is cut — no project files can leave. View Security Report.",
+                "event_msg": f"{label} {mode_txt}. Project File Hub egress cut; bulk transfers denied by firewall.",
+                "res_event": f"RESOLVED: C2 tunnel terminated, exfiltration blocked, safe Project File Hub link restored on {label}.",
+                "res_toast_msg": f"Malicious session killed and bulk-transfer rules restored on {label}. AI Risk Score dropped to {risk}/100. Safely reconnected.",
+            },
+            "worm": {
+                "title": f"{label} Isolated — Lateral Spread Contained",
+                "toast_msg": f"{label} has been quarantined. SMB/SSH probes toward Devices 1–3 are cut off — the worm cannot pivot inside the cluster. View Security Report.",
+                "event_msg": f"{label} {mode_txt}. Lateral spread to Devices 1–3 blocked; cluster locked down.",
+                "res_event": f"RESOLVED: Worm payload purged on {label}, Devices 1–3 confirmed clean, cluster traffic restored.",
+                "res_toast_msg": f"Worm payload purged and lateral shares locked on {label}. AI Risk Score dropped to {risk}/100. Safely reconnected.",
+            },
+            "bruteforce": {
+                "title": f"{label} Isolated — Brute-Force Stopped",
+                "toast_msg": f"{label} has been quarantined. Credential-stuffing attempts against Project File Hub authentication now fail at the perimeter. View Security Report.",
+                "event_msg": f"{label} {mode_txt}. Credential-stuffing path to Project File Hub cut at the perimeter.",
+                "res_event": f"RESOLVED: Credential stuffing stopped, tokens rotated on {label}, Project File Hub login restored.",
+                "res_toast_msg": f"Failed-login burst stopped and access tokens rotated on {label}. AI Risk Score dropped to {risk}/100. Safely reconnected.",
+            },
+            "ddos": {
+                "title": f"{label} Isolated — Flood Dropped",
+                "toast_msg": f"{label} has been quarantined and the hacker can no longer reach it — the botnet flood is sinkholed at the edge and core network services stay online. View Security Report.",
+                "event_msg": f"{label} {mode_txt}. Attack traffic sinkholed at the edge; core network services remain online.",
+                "res_event": f"RESOLVED: Flood drained from {label}, packet loss normalized, core network services restored.",
+                "res_toast_msg": f"Botnet flood drained and rate-limits applied on {label}. AI Risk Score dropped to {risk}/100. Safely reconnected.",
+            },
+        }
+        return copy_by_scenario.get(self.active_attack_type, generic)
+
     def _isolate_internal(self, node_id: str, automatic: bool = False) -> None:
         node = self.nodes.get(node_id)
         if not node or node_id in ("project-hub", "hacker-c2"):
@@ -606,17 +652,11 @@ class NetworkSimulator:
             self._add_transfer("Device 4 (WS-04)", "model_weights.bin", "128 MB", "BULK GET", "DENIED (403 Firewall Drop)")
 
         mode_txt = "AUTO-ISOLATED by AI Defense" if automatic else "ISOLATED by Operator"
-        self._add_event(
-            node_id,
-            f"{node['label']} {mode_txt}. Project File Hub & cluster locked from lateral access.",
-            "warning",
-        )
+        iso_copy = self._scenario_copy(node, mode_txt)
+        self._add_event(node_id, iso_copy["event_msg"], "warning")
         self._push_notification(
-            title=f"{node['label']} Isolated — Hub Secured",
-            message=(
-                f"{node['label']} has been quarantined. Hacker cannot access Project File Hub "
-                "or pivot to Devices 1–3. View Security Report."
-            ),
+            title=iso_copy["title"],
+            message=iso_copy["toast_msg"],
             severity="warning",
             node_id=node_id,
             action="view_report",
@@ -682,17 +722,11 @@ class NetworkSimulator:
                         if edge["kind"] != "attack":
                             edge["status"] = "active"
 
-            self._add_event(
-                node_id,
-                f"RESOLVED: Hacker C2 tunnel terminated, payload purged on {node['label']}, safe link restored.",
-                "success",
-            )
+            res_copy = self._scenario_copy(node)
+            self._add_event(node_id, res_copy["res_event"], "success")
             self._push_notification(
                 title=f"Issue Resolved: {node['label']} Clean",
-                message=(
-                    f"Malicious session killed and credentials rotated on {node['label']}. "
-                    f"AI Risk Score dropped to {node['risk_score']}/100. Safely reconnected."
-                ),
+                message=res_copy["res_toast_msg"],
                 severity="success",
                 node_id=node_id,
                 action="resolved",

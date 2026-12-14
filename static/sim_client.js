@@ -647,6 +647,53 @@
       return this.getState();
     }
 
+    // Scenario-aware notification copy so isolation/resolve messages always
+    // describe the attack that is actually running (exfiltration / worm /
+    // bruteforce / ddos), never another scenario's assets or victims.
+    _scenarioCopy(node, modeTxt = "") {
+      const generic = {
+        title: `${node.label} Isolated — Segment Secured`,
+        toastMsg: `${node.label} has been quarantined. All traffic to and from it is dropped and the segment is cut off from the network. View Security Report.`,
+        eventMsg: `${node.label} ${modeTxt}. All traffic to/from the node dropped; segment cut from the network.`,
+        resEvent: `RESOLVED: Anomalous traffic cleared on ${node.label}, normal routing restored.`,
+        resToastMsg: `Malicious session killed and credentials rotated on ${node.label}. AI Risk Score dropped to ${node.risk_score}/100. Safely reconnected.`,
+      };
+      if (node.id !== this.activeTargetId || this.attackStartedAt === null || this.scenarioStage === "normal") {
+        return generic;
+      }
+      const copyByScenario = {
+        exfiltration: {
+          title: `${node.label} Isolated — Exfiltration Stopped`,
+          toastMsg: `${node.label} has been quarantined. Bulk pulls from Project File Hub are denied at the firewall and the C2 tunnel is cut — no project files can leave. View Security Report.`,
+          eventMsg: `${node.label} ${modeTxt}. Project File Hub egress cut; bulk transfers denied by firewall.`,
+          resEvent: `RESOLVED: C2 tunnel terminated, exfiltration blocked, safe Project File Hub link restored on ${node.label}.`,
+          resToastMsg: `Malicious session killed and bulk-transfer rules restored on ${node.label}. AI Risk Score dropped to ${node.risk_score}/100. Safely reconnected.`,
+        },
+        worm: {
+          title: `${node.label} Isolated — Lateral Spread Contained`,
+          toastMsg: `${node.label} has been quarantined. SMB/SSH probes toward Devices 1–3 are cut off — the worm cannot pivot inside the cluster. View Security Report.`,
+          eventMsg: `${node.label} ${modeTxt}. Lateral spread to Devices 1–3 blocked; cluster locked down.`,
+          resEvent: `RESOLVED: Worm payload purged on ${node.label}, Devices 1–3 confirmed clean, cluster traffic restored.`,
+          resToastMsg: `Worm payload purged and lateral shares locked on ${node.label}. AI Risk Score dropped to ${node.risk_score}/100. Safely reconnected.`,
+        },
+        bruteforce: {
+          title: `${node.label} Isolated — Brute-Force Stopped`,
+          toastMsg: `${node.label} has been quarantined. Credential-stuffing attempts against Project File Hub authentication now fail at the perimeter. View Security Report.`,
+          eventMsg: `${node.label} ${modeTxt}. Credential-stuffing path to Project File Hub cut at the perimeter.`,
+          resEvent: `RESOLVED: Credential stuffing stopped, tokens rotated on ${node.label}, Project File Hub login restored.`,
+          resToastMsg: `Failed-login burst stopped and access tokens rotated on ${node.label}. AI Risk Score dropped to ${node.risk_score}/100. Safely reconnected.`,
+        },
+        ddos: {
+          title: `${node.label} Isolated — Flood Dropped`,
+          toastMsg: `${node.label} has been quarantined and the hacker can no longer reach it — the botnet flood is sinkholed at the edge and core network services stay online. View Security Report.`,
+          eventMsg: `${node.label} ${modeTxt}. Attack traffic sinkholed at the edge; core network services remain online.`,
+          resEvent: `RESOLVED: Flood drained from ${node.label}, packet loss normalized, core network services restored.`,
+          resToastMsg: `Botnet flood drained and rate-limits applied on ${node.label}. AI Risk Score dropped to ${node.risk_score}/100. Safely reconnected.`,
+        },
+      };
+      return copyByScenario[this.activeAttackType] || generic;
+    }
+
     _isolateInternal(nodeId, automatic = false) {
       const node = this.nodes[nodeId];
       if (!node || nodeId === "project-hub" || nodeId === "hacker-c2") return;
@@ -674,14 +721,9 @@
       }
 
       const modeTxt = automatic ? "AUTO-ISOLATED by AI Defense" : "ISOLATED by Operator";
-      this._addEvent(nodeId, `${node.label} ${modeTxt}. Project File Hub & cluster locked from lateral access.`, "warning");
-      this._pushNotification(
-        `${node.label} Isolated — Hub Secured`,
-        `${node.label} has been quarantined. Hacker cannot access Project File Hub or pivot to Devices 1–3. View Security Report.`,
-        "warning",
-        nodeId,
-        "view_report"
-      );
+      const isoCopy = this._scenarioCopy(node, modeTxt);
+      this._addEvent(nodeId, isoCopy.eventMsg, "warning");
+      this._pushNotification(isoCopy.title, isoCopy.toastMsg, "warning", nodeId, "view_report");
     }
 
     isolateNode(nodeId) {
@@ -739,10 +781,11 @@
         }
       }
 
-      this._addEvent(nodeId, `RESOLVED: Hacker C2 tunnel terminated, payload purged on ${node.label}, safe link restored.`, "success");
+      const resCopy = this._scenarioCopy(node);
+      this._addEvent(nodeId, resCopy.resEvent, "success");
       this._pushNotification(
         `Issue Resolved: ${node.label} Clean`,
-        `Malicious session killed and credentials rotated on ${node.label}. AI Risk Score dropped to ${node.risk_score}/100. Safely reconnected.`,
+        resCopy.resToastMsg,
         "success",
         nodeId,
         "resolved"
