@@ -6,3 +6,9 @@ data/
 .git/
 README.md
 CHANGES.md
+render.yaml
+Procfile
+Dockerfile
+requirements.txt
+*.ps1
+*.bat

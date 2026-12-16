@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: project-doomsday
+    runtime: python
+    plan: free
+    buildCommand: ""
+    startCommand: python server.py
+    healthCheckPath: /api/state
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.0

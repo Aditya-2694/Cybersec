@@ -12,11 +12,21 @@ A dual-mode cybersecurity command center featuring:
 5. **Live Dashboard & Alerts:** Suspicious and compromised real devices are highlighted on the live Real-Host Mesh, table, and pop-up toast notifications.
 6. **Autonomous Defense:** When enabled, the central AI queues signed `ISOLATE` / `RESOLVE` commands back to the agent, which enters local quarantine (and optionally applies OS firewall block rules via `--enforce-firewall`) and sends signed execution ACKs.
 
-## Run Locally (Simulated + Real Devices Central Server)
+## Run Locally (Standalone + Cloudflare Tunnel)
+Double-click **`Start_Doomsday_Cloudflare.bat`** (or run `powershell -ExecutionPolicy Bypass -File start_live_cloudflare.ps1`).
+It starts `server.py` in standalone background mode at `http://127.0.0.1:8050` (survives IDE restarts) and launches a Cloudflare Tunnel (`https://....trycloudflare.com`) for remote teammates.
+
+Or run the server directly:
 ```bash
 python server.py
 ```
 Open `http://127.0.0.1:8050`.
+
+## Always-On 24/7 Cloud Hosting (Render / Railway / Docker)
+To keep all 3 sections (**Simulated Data**, **Real Devices**, **Project Hub**) online 24/7 even when your PC is turned off:
+1. Sign into [Render](https://dashboard.render.com) with GitHub.
+2. Click **New + → Blueprint** (or **Web Service**) and connect **`Aditya-2694/Cybersec`**.
+3. Render automatically reads `render.yaml` (`python server.py`) — click **Deploy** to get a permanent `https://...onrender.com` URL.
 
 To test the Real Devices pipeline on an authorized computer:
 ```bash

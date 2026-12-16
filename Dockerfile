@@ -1,0 +1,5 @@
+FROM python:3.13-slim
+WORKDIR /app
+COPY . .
+EXPOSE 8050
+CMD ["python", "server.py"]
