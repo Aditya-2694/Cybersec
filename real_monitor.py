@@ -11,32 +11,112 @@ Handles:
 import hashlib
 import hmac
 import json
+import os
 import secrets
 import threading
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from ml_engine import IsolationForestModel
 
 
 class RealDeviceManager:
-    def __init__(self, ml_model: Optional[IsolationForestModel] = None) -> None:
+    def __init__(self, ml_model: Optional[IsolationForestModel] = None, data_dir: Optional[str] = None) -> None:
         self._lock = threading.RLock()
         self.ml = ml_model or IsolationForestModel(n_trees=45, sample_size=64, seed=42, profile="real_host")
+        self.data_dir = data_dir
+        self.store_path = os.path.join(data_dir, "real_devices.json") if data_dir else None
 
         self.devices: Dict[str, Dict[str, Any]] = {}
         self.tokens: Dict[str, str] = {}  # token -> device_id
         self.events: List[Dict[str, Any]] = []
         self.notifications: List[Dict[str, Any]] = []
+        self.hub_demand_windows: Dict[str, List[float]] = {}
         self.auto_defend: bool = True
         self._notif_seq: int = 0
         self._dev_seq: int = 0
 
+        self._load_store()
         self._add_event(
             "SYSTEM",
             "Real Device Central Ingestion Engine ready. Enroll an authorized computer to begin live monitoring.",
             "info",
         )
+
+    def _load_store(self) -> None:
+        if not self.store_path or not os.path.isfile(self.store_path):
+            return
+        try:
+            with open(self.store_path, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+            self._dev_seq = int(raw.get("dev_seq", 0))
+            for rec in raw.get("devices", []):
+                did = rec["device_id"]
+                tok = rec["token"]
+                self.devices[did] = {
+                    "device_id": did,
+                    "label": rec.get("label", did),
+                    "role": rec.get("role", "Workstation"),
+                    "token": tok,
+                    "secret": rec["secret"],
+                    "authorized": True,
+                    "auto_isolate": bool(rec.get("auto_isolate", True)),
+                    "online": False,
+                    "status": "pending",
+                    "isolated": False,
+                    "enforcement_state": "AWAITING_AGENT",
+                    "hostname": rec.get("hostname", "Not connected yet"),
+                    "os": rec.get("os", "Unknown"),
+                    "ip": rec.get("ip", "Pending"),
+                    "agent_version": "-",
+                    "risk_score": 0,
+                    "reasons": [],
+                    "contributions": [],
+                    "cpu_pct": 0.0,
+                    "ram_pct": 0.0,
+                    "remote_ips": [],
+                    "telemetry": {
+                        "file_req_per_min": 0.0,
+                        "outbound_mbps": 0.0,
+                        "inbound_mbps": 0.0,
+                        "failed_logins": 0,
+                        "external_connections": 0,
+                        "external_threat": 0,
+                        "latency_ms": 0.0,
+                    },
+                    "history": [],
+                    "command_queue": [],
+                    "last_seen": None,
+                    "enrolled_at": rec.get("enrolled_at", time.strftime("%Y-%m-%d %H:%M:%S")),
+                }
+                self.tokens[tok] = did
+        except Exception:
+            pass
+
+    def _save_store(self) -> None:
+        if not self.store_path:
+            return
+        try:
+            os.makedirs(os.path.dirname(self.store_path), exist_ok=True)
+            records = [
+                {
+                    "device_id": d["device_id"],
+                    "label": d["label"],
+                    "role": d["role"],
+                    "token": d["token"],
+                    "secret": d["secret"],
+                    "auto_isolate": d["auto_isolate"],
+                    "hostname": d["hostname"],
+                    "os": d["os"],
+                    "ip": d["ip"],
+                    "enrolled_at": d["enrolled_at"],
+                }
+                for d in self.devices.values()
+            ]
+            with open(self.store_path, "w", encoding="utf-8") as f:
+                json.dump({"dev_seq": self._dev_seq, "devices": records}, f, indent=2)
+        except Exception:
+            pass
 
     def _add_event(self, device_id: str, message: str, severity: str = "info") -> None:
         self.events.insert(
@@ -130,6 +210,7 @@ class RealDeviceManager:
                 "enrolled_at": time.strftime("%Y-%m-%d %H:%M:%S"),
             }
             self.tokens[token] = device_id
+            self._save_store()
 
             install_cmd = (
                 f'python doomsday_agent.py --server "{server_url.rstrip("/")}" '
@@ -158,6 +239,7 @@ class RealDeviceManager:
             dev = self.devices.pop(device_id, None)
             if dev:
                 self.tokens.pop(dev["token"], None)
+                self._save_store()
                 self._add_event(device_id, f"Revoked authorization & removed '{dev['label']}'.", "warning")
             return self.get_state()
 
@@ -423,6 +505,113 @@ class RealDeviceManager:
                     action="done",
                 )
             return {"ok": True, "enforcement_state": dev["enforcement_state"]}
+
+    def check_hub_clearance(self, device_id: str, token: str) -> Tuple[bool, Optional[Dict[str, Any]], str, str]:
+        """
+        Zero-Trust Security Gate for Project Hub file push/pull operations.
+        Returns (allowed, device_dict_or_none, code, detail_message).
+        """
+        with self._lock:
+            dev = self.devices.get((device_id or "").strip())
+            if not dev or not hmac.compare_digest(dev["token"], (token or "").strip()):
+                return False, None, "UNAUTHORIZED", "Invalid Device ID or Agent Token."
+
+            now = time.time()
+            is_online = dev["last_seen"] is not None and (now - dev["last_seen"]) <= 15.0
+            dev["online"] = is_online
+
+            if dev["isolated"]:
+                return False, dev, "QUARANTINED", f"{dev['label']} is ISOLATED by AI Defense — Project Hub access blocked."
+            if dev["status"] == "compromised":
+                return False, dev, "COMPROMISED", f"{dev['label']} is flagged COMPROMISED (Risk {dev['risk_score']}/100) — Hub access denied."
+            if dev["status"] == "suspicious":
+                return False, dev, "SUSPICIOUS", f"{dev['label']} is flagged SUSPICIOUS (Risk {dev['risk_score']}/100) — Hub access paused."
+            if not is_online:
+                return False, dev, "AGENT_OFFLINE", f"Agent on {dev['label']} is offline. Keep doomsday_agent.py running to verify device health."
+
+            return True, dev, "CLEARED", f"{dev['label']} verified ONLINE & SAFE (Risk {dev['risk_score']}/100)."
+
+    def record_hub_demand(
+        self,
+        device_id: str,
+        action: str = "PULL",
+        bytes_count: int = 0,
+        force_spike: bool = False,
+    ) -> Dict[str, Any]:
+        """Track Project Hub file demand rate per real device; isolate if abnormal exfiltration spike occurs."""
+        with self._lock:
+            dev = self.devices.get(device_id)
+            if not dev:
+                return {"triggered": False}
+
+            now = time.time()
+            win = [ts for ts in self.hub_demand_windows.get(device_id, []) if (now - ts) <= 15.0]
+            win.append(now)
+            self.hub_demand_windows[device_id] = win
+
+            # >= 6 Hub pulls in 15s OR explicit bulk-pull anomaly test triggers Isolation Forest spike
+            if force_spike or (action == "PULL" and len(win) >= 6):
+                tel = dict(dev["telemetry"])
+                tel["file_req_per_min"] = 490.0
+                tel["outbound_mbps"] = max(float(tel.get("outbound_mbps", 0.0)), 84.5)
+                tel["external_threat"] = 1
+                dev["telemetry"] = tel
+
+                score, _, reasons, contributions = self.ml.score_telemetry(tel)
+                dev["risk_score"] = max(score, 93)
+                dev["status"] = "compromised"
+                dev["reasons"] = reasons + [
+                    f"Abnormal Project Hub bulk file demand ({len(win)} requests in 15s)"
+                ]
+                dev["contributions"] = contributions
+
+                self._add_event(
+                    device_id,
+                    f"HUB SECURITY ALERT: {dev['label']} demanded excessive project files ({len(win)} pulls/15s) — Risk {dev['risk_score']}/100!",
+                    "critical",
+                )
+                self._push_notification(
+                    title=f"PROJECT HUB LOCK: {dev['label']} Flagged",
+                    message=(
+                        f"{dev['label']} triggered abnormal Project Hub file demand ({dev['risk_score']}/100). "
+                        "Device access to shared project files is being blocked."
+                    ),
+                    severity="critical",
+                    device_id=device_id,
+                    action="auto_defended" if (self.auto_defend and dev["auto_isolate"]) else "isolate_real",
+                )
+                if self.auto_defend and dev["auto_isolate"]:
+                    self._queue_defense_action(
+                        dev,
+                        action="ISOLATE",
+                        reason="Abnormal Project Hub bulk file demand / suspected exfiltration",
+                        target_ips=dev.get("remote_ips", []),
+                        automatic=True,
+                    )
+                return {"triggered": True, "risk_score": dev["risk_score"], "isolated": dev["isolated"]}
+            return {"triggered": False}
+
+    def flag_malicious_upload(self, device_id: str, filename: str, reason: str) -> None:
+        with self._lock:
+            dev = self.devices.get(device_id)
+            if not dev:
+                return
+            dev["risk_score"] = max(dev["risk_score"], 78)
+            dev["status"] = "suspicious" if not dev["isolated"] else "isolated"
+            if reason not in dev["reasons"]:
+                dev["reasons"].append(f"Unsafe upload blocked ({filename}): {reason}")
+            self._add_event(
+                device_id,
+                f"UPLOAD QUARANTINED [{dev['label']}]: '{filename}' blocked ({reason}).",
+                "critical",
+            )
+            self._push_notification(
+                title=f"Unsafe File Blocked from {dev['label']}",
+                message=f"Upload '{filename}' was quarantined before teammates could pull it: {reason}",
+                severity="critical",
+                device_id=device_id,
+                action="isolate_real",
+            )
 
     def get_state(self) -> Dict[str, Any]:
         with self._lock:

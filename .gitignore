@@ -4,5 +4,6 @@ __pycache__/
 .venv/
 venv/
 .vercel/
+data/
 .DS_Store
 Thumbs.db

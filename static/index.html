@@ -25,13 +25,16 @@
       </div>
     </div>
 
-    <!-- Primary 2-Section Mode Switcher -->
+    <!-- Primary 3-Section Mode Switcher -->
     <nav class="mode-switcher" aria-label="Workspace Sections">
       <button class="mode-tab active" id="tab-sim-mode" data-mode="simulated">
         🛰️ Simulated Data <span class="mode-badge" id="badge-sim-count">133</span>
       </button>
       <button class="mode-tab" id="tab-real-mode" data-mode="real">
         💻 Real Devices <span class="mode-badge mode-badge-real" id="badge-real-count">0 Live</span>
+      </button>
+      <button class="mode-tab" id="tab-hub-mode" data-mode="hub">
+        📦 Project Hub <span class="mode-badge mode-badge-real" id="badge-hub-count">1 Files</span>
       </button>
     </nav>
 
@@ -82,6 +85,29 @@
       <div class="kpi-card kpi-iso">
         <span class="kpi-label">Isolated</span>
         <span class="kpi-val" id="rkpi-isolated">0</span>
+      </div>
+    </div>
+
+    <div class="kpi-strip hidden" id="hub-kpi-strip">
+      <div class="kpi-card">
+        <span class="kpi-label">Repos</span>
+        <span class="kpi-val" id="hkpi-repos">1</span>
+      </div>
+      <div class="kpi-card kpi-safe">
+        <span class="kpi-label">Clean Files</span>
+        <span class="kpi-val" id="hkpi-files">1</span>
+      </div>
+      <div class="kpi-card kpi-safe">
+        <span class="kpi-label">Cleared Hosts</span>
+        <span class="kpi-val" id="hkpi-cleared">0</span>
+      </div>
+      <div class="kpi-card kpi-danger">
+        <span class="kpi-label">Blocked Hosts</span>
+        <span class="kpi-val" id="hkpi-blocked">0</span>
+      </div>
+      <div class="kpi-card kpi-warn">
+        <span class="kpi-label">Quarantined</span>
+        <span class="kpi-val" id="hkpi-quarantined">0</span>
       </div>
     </div>
   </header>
@@ -347,7 +373,8 @@
             <pre class="cmd-box" id="enroll-cmd-normal"></pre>
             <div class="cmd-actions">
               <button type="button" class="btn btn-secondary" id="btn-copy-cmd">📋 Copy Command</button>
-              <button type="button" class="btn btn-attack" id="btn-copy-test-cmd" title="Copy command with --test-anomaly flag to verify end-to-end AI quarantine">⚡ Copy Anomaly Test Cmd</button>
+              <button type="button" class="btn btn-attack" id="btn-copy-test-cmd" title="Copy command with --test-anomaly flag to verify end-to-end AI quarantine">⚡ Anomaly Test Cmd</button>
+              <button type="button" class="btn btn-report" id="btn-use-in-hub" title="Load this Device ID &amp; Token into the Project Hub session">📦 Use in Hub</button>
             </div>
             <div class="enroll-hint">
               Add <code>--enforce-firewall</code> (with admin/root) to apply real OS firewall blocks, or run in default Safe Quarantine mode.
@@ -379,6 +406,119 @@
             <span class="mini-tag" id="real-event-count">0 events</span>
           </div>
           <div class="event-feed" id="real-event-feed"></div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- ==================== SECTION 3: ZERO-TRUST PROJECT HUB (GITHUB VAULT) ==================== -->
+  <div id="section-hub" class="section-view hidden">
+    <section class="action-bar">
+      <div class="scenario-banner">
+        <span class="stage-pill" id="hub-gate-pill">ZERO-TRUST GATE: VERIFY DEVICE</span>
+        <span class="stage-desc" id="hub-gate-desc">Connect with your Device ID &amp; Agent Token while doomsday_agent.py is running to push or pull project files.</span>
+      </div>
+
+      <div class="action-buttons">
+        <div class="hub-auth-bar">
+          <input type="text" id="hub-device-id" placeholder="Device ID (e.g. real-dev-1)" />
+          <input type="password" id="hub-device-token" placeholder="Agent Token (dd_tok_...)" />
+          <button class="btn btn-resolve" id="btn-hub-verify">🔐 Verify Clearance</button>
+        </div>
+        <button class="btn btn-attack" id="btn-hub-test-bulk" title="Simulate abnormal bulk file download from this device to test Hub lockdown">⚡ Test Bulk Pull</button>
+        <button class="btn btn-report" id="btn-hub-report">📋 Hub Security Report</button>
+      </div>
+    </section>
+
+    <main class="real-workspace">
+      <!-- Left: GitHub-Style Repo Selector + Push Form + Files Table -->
+      <section class="real-main-col">
+        <div class="panel-card">
+          <div class="panel-header">
+            <h3>Project Repositories &amp; File Push (GitHub Vault)</h3>
+            <span class="mini-tag" id="hub-repo-tag">project-alpha</span>
+          </div>
+
+          <div class="hub-repo-toolbar">
+            <div class="hub-repo-select-wrap">
+              <label for="hub-repo-select">Repository:</label>
+              <select id="hub-repo-select"></select>
+            </div>
+            <form id="hub-create-repo-form" class="hub-new-repo">
+              <input type="text" id="hub-new-repo-name" placeholder="new-project-repo" required />
+              <button type="submit" class="btn btn-secondary btn-sm">+ Create Repo</button>
+            </form>
+          </div>
+
+          <form id="hub-push-form" class="hub-push-box">
+            <div class="hub-push-grid">
+              <div class="hub-file-picker">
+                <label class="hub-label">Choose file from computer</label>
+                <input type="file" id="hub-file-input" />
+              </div>
+              <div>
+                <label class="hub-label">Or push quick text/code file</label>
+                <input type="text" id="hub-quick-filename" placeholder="optional filename (e.g. notes.md)" />
+              </div>
+            </div>
+            <textarea id="hub-quick-content" rows="2" placeholder="Optional quick file text/code content (leave empty when uploading a file above)..."></textarea>
+            <div class="hub-commit-row">
+              <input type="text" id="hub-commit-msg" placeholder="Commit message (e.g. feat: add shared module)" required />
+              <button type="submit" class="btn btn-resolve">⬆ Push &amp; Scan File</button>
+            </div>
+          </form>
+          <div id="hub-action-feedback" class="hub-feedback hidden"></div>
+        </div>
+
+        <div class="panel-card real-table-card">
+          <div class="panel-header">
+            <h3>Shared Project Files (Protected Container)</h3>
+            <span class="mini-tag">SHA-256 Verified</span>
+          </div>
+          <div class="real-table-wrap">
+            <table class="real-table">
+              <thead>
+                <tr>
+                  <th>File</th>
+                  <th>Ver</th>
+                  <th>Size</th>
+                  <th>SHA-256</th>
+                  <th>Author Device</th>
+                  <th>Commit</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="hub-files-tbody"></tbody>
+            </table>
+          </div>
+          <div id="hub-versions-drawer" class="hub-versions hidden"></div>
+        </div>
+      </section>
+
+      <!-- Right Sidebar: Device Gate Status + Quarantined Uploads + Hub Audit Log -->
+      <aside class="sidebar">
+        <div class="panel-card">
+          <div class="panel-header">
+            <h3>Zero-Trust Device Gate</h3>
+            <span class="mini-tag" id="hub-cleared-tag">0 Cleared</span>
+          </div>
+          <div id="hub-device-gate-list" class="hub-devices-list"></div>
+        </div>
+
+        <div class="panel-card">
+          <div class="panel-header">
+            <h3>Quarantined Uploads Shield</h3>
+            <span class="mini-tag danger" id="hub-q-tag">0 Blocked</span>
+          </div>
+          <div id="hub-quarantine-list" class="transfer-log"></div>
+        </div>
+
+        <div class="panel-card feed-card">
+          <div class="panel-header">
+            <h3>Project Hub Access &amp; Gate Log</h3>
+            <span class="mini-tag" id="hub-event-count">0 events</span>
+          </div>
+          <div id="hub-event-feed" class="event-feed"></div>
         </div>
       </aside>
     </main>

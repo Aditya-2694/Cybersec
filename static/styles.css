@@ -1399,6 +1399,138 @@ code,
   flex-wrap: wrap;
 }
 
+/* ==========================================================================
+   SECTION 3: ZERO-TRUST PROJECT HUB (GITHUB VAULT)
+   ========================================================================== */
+
+.hub-auth-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.hub-auth-bar input,
+.hub-repo-toolbar select,
+.hub-new-repo input,
+.hub-push-box input[type="text"],
+.hub-push-box textarea {
+  background: rgba(15, 23, 42, 0.9);
+  color: var(--text-main);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 6px 9px;
+  font-size: 12px;
+}
+
+.hub-auth-bar input {
+  width: 145px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.hub-repo-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.hub-repo-select-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.hub-new-repo {
+  display: flex;
+  gap: 6px;
+}
+
+.hub-push-box {
+  background: rgba(7, 11, 22, 0.65);
+  border: 1px dashed var(--border-bright);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hub-push-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.hub-label {
+  display: block;
+  font-size: 10.5px;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.hub-file-picker input[type="file"] {
+  font-size: 11.5px;
+  color: var(--text-main);
+  width: 100%;
+}
+
+.hub-push-box textarea {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  resize: vertical;
+}
+
+.hub-commit-row {
+  display: flex;
+  gap: 8px;
+}
+
+.hub-commit-row input {
+  flex: 1;
+}
+
+.hub-feedback {
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  font-size: 12px;
+  border-left: 3px solid var(--green);
+  background: rgba(16, 185, 129, 0.12);
+  color: #a7f3d0;
+}
+
+.hub-feedback.error {
+  border-left-color: var(--red);
+  background: rgba(239, 68, 68, 0.14);
+  color: #fecaca;
+}
+
+.hub-versions {
+  margin-top: 10px;
+  background: rgba(7, 11, 22, 0.85);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.hub-ver-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--border);
+  font-size: 11.5px;
+  gap: 8px;
+}
+
+.hub-ver-row:last-child { border-bottom: none; }
+
 @media (max-width: 1120px) {
   .workspace,
   .real-workspace {

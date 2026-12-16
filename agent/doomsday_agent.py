@@ -14,6 +14,7 @@ Workflow:
 """
 
 import argparse
+import base64
 import hashlib
 import hmac
 import ipaddress
@@ -342,6 +343,8 @@ def _post_signed(url: str, token: str, secret: str, payload: Dict[str, Any]) -> 
         method="POST",
         headers={
             "Content-Type": "application/json",
+            "User-Agent": f"ProjectDoomsday-Agent/{AGENT_VERSION}",
+            "ngrok-skip-browser-warning": "1",
             "Authorization": f"Bearer {token}",
             "X-Doomsday-Timestamp": ts,
             "X-Doomsday-Signature": f"sha256={sig}",
@@ -349,6 +352,102 @@ def _post_signed(url: str, token: str, secret: str, payload: Dict[str, Any]) -> 
     )
     with urllib.request.urlopen(req, timeout=8) as resp:
         return json.loads(resp.read().decode("utf-8"))
+
+
+def _sync_project_folder(
+    server_base: str,
+    device_id: str,
+    token: str,
+    repo: str,
+    sync_dir: str,
+    pushed_hashes: Dict[str, str],
+) -> None:
+    """Two-way Zero-Trust folder sync with the Project Hub when device is cleared & safe."""
+    os.makedirs(sync_dir, exist_ok=True)
+    req = urllib.request.Request(
+        f"{server_base}/api/hub/state",
+        headers={"User-Agent": f"ProjectDoomsday-Agent/{AGENT_VERSION}", "ngrok-skip-browser-warning": "1"},
+    )
+    with urllib.request.urlopen(req, timeout=8) as resp:
+        hub_state = json.loads(resp.read().decode("utf-8"))
+
+    repos = {r["name"]: r for r in hub_state.get("repos", [])}
+    repo_obj = repos.get(repo)
+    remote_files = {f["filename"]: f for f in (repo_obj.get("files", []) if repo_obj else [])}
+
+    # 1. Push local new/updated files
+    for fname in os.listdir(sync_dir):
+        if fname.startswith("."):
+            continue
+        fpath = os.path.join(sync_dir, fname)
+        if not os.path.isfile(fpath) or os.path.getsize(fpath) > 5 * 1024 * 1024:
+            continue
+        with open(fpath, "rb") as f:
+            raw = f.read()
+        sha = hashlib.sha256(raw).hexdigest()
+        remote = remote_files.get(fname)
+        if (not remote or remote["sha256"] != sha) and pushed_hashes.get(fname) != sha:
+            payload = json.dumps(
+                {
+                    "device_id": device_id,
+                    "token": token,
+                    "repo": repo,
+                    "filename": fname,
+                    "commit_message": f"Agent sync from {socket.gethostname()}",
+                    "content_b64": base64.b64encode(raw).decode("ascii"),
+                }
+            ).encode("utf-8")
+            push_req = urllib.request.Request(
+                f"{server_base}/api/hub/push",
+                data=payload,
+                method="POST",
+                headers={
+                    "Content-Type": "application/json",
+                    "User-Agent": f"ProjectDoomsday-Agent/{AGENT_VERSION}",
+                    "ngrok-skip-browser-warning": "1",
+                },
+            )
+            try:
+                with urllib.request.urlopen(push_req, timeout=10) as pr:
+                    pr_data = json.loads(pr.read().decode("utf-8"))
+                    if pr_data.get("ok"):
+                        pushed_hashes[fname] = sha
+                        print(f"  [HUB SYNC] Pushed '{fname}' to {repo}", flush=True)
+            except urllib.error.HTTPError as he:
+                print(f"  [HUB SYNC BLOCKED] Push '{fname}' rejected ({he.code})", flush=True)
+
+    # 2. Pull remote files that are missing or updated locally
+    for fname, rmeta in remote_files.items():
+        fpath = os.path.join(sync_dir, fname)
+        local_sha = ""
+        if os.path.isfile(fpath):
+            with open(fpath, "rb") as f:
+                local_sha = hashlib.sha256(f.read()).hexdigest()
+        if local_sha != rmeta["sha256"] and pushed_hashes.get(fname) != rmeta["sha256"]:
+            pull_payload = json.dumps(
+                {"device_id": device_id, "token": token, "repo": repo, "filename": fname}
+            ).encode("utf-8")
+            pull_req = urllib.request.Request(
+                f"{server_base}/api/hub/pull",
+                data=pull_payload,
+                method="POST",
+                headers={
+                    "Content-Type": "application/json",
+                    "User-Agent": f"ProjectDoomsday-Agent/{AGENT_VERSION}",
+                    "ngrok-skip-browser-warning": "1",
+                },
+            )
+            try:
+                with urllib.request.urlopen(pull_req, timeout=10) as p_resp:
+                    p_data = json.loads(p_resp.read().decode("utf-8"))
+                    if p_data.get("ok") and "content_b64" in p_data:
+                        raw_dl = base64.b64decode(p_data["content_b64"])
+                        with open(fpath, "wb") as out_f:
+                            out_f.write(raw_dl)
+                        pushed_hashes[fname] = rmeta["sha256"]
+                        print(f"  [HUB SYNC] Pulled '{fname}' v{p_data.get('version')} from {repo}", flush=True)
+            except urllib.error.HTTPError as he:
+                print(f"  [HUB SYNC BLOCKED] Pull '{fname}' rejected ({he.code})", flush=True)
 
 
 def main() -> None:
@@ -360,6 +459,8 @@ def main() -> None:
     parser.add_argument("--interval", type=float, default=2.5, help="Telemetry interval in seconds (default 2.5)")
     parser.add_argument("--enforce-firewall", action="store_true", help="Apply real OS firewall blocks on ISOLATE (requires admin/root)")
     parser.add_argument("--test-anomaly", action="store_true", help="Authorized test mode: emit a simulated outbound/file-demand anomaly until resolved")
+    parser.add_argument("--sync-dir", default="", help="Optional local project folder to sync with Project Hub when host is safe")
+    parser.add_argument("--repo", default="project-alpha", help="Project Hub repository name (default: project-alpha)")
     args = parser.parse_args()
 
     server_base = args.server.rstrip("/")
@@ -368,10 +469,13 @@ def main() -> None:
     enforcer = DefenseEnforcer(device_id=args.device_id, enforce_firewall=args.enforce_firewall)
 
     anomaly_active = args.test_anomaly
+    pushed_hashes: Dict[str, str] = {}
     print(f"[Project Doomsday Agent v{AGENT_VERSION}] Starting on {socket.gethostname()} ({_get_local_ip()})", flush=True)
     print(f"  -> Central Server : {server_base}", flush=True)
     print(f"  -> Device ID      : {args.device_id}", flush=True)
     print(f"  -> Defense Mode   : {'OS Firewall Enforcement' if args.enforce_firewall else 'Safe Host Quarantine'}", flush=True)
+    if args.sync_dir:
+        print(f"  -> Project Sync   : {os.path.abspath(args.sync_dir)} <-> repo '{args.repo}'", flush=True)
     if anomaly_active:
         print("  -> [TEST ANOMALY] : Enabled until server issues RESOLVE/RESTORE", flush=True)
 
@@ -435,7 +539,15 @@ def main() -> None:
                                     "detail": detail,
                                 },
                             )
-                            print(f"  [ACK SENT] {act} -> {result} ({detail})")
+                            print(f"  [ACK SENT] {act} -> {result} ({detail})", flush=True)
+
+                if args.sync_dir and not enforcer.quarantined and res.get("status") == "safe":
+                    try:
+                        _sync_project_folder(server_base, args.device_id, args.token, args.repo, args.sync_dir, pushed_hashes)
+                    except Exception as sync_exc:
+                        print(f"  [HUB SYNC WARN] {sync_exc}", flush=True)
+                elif args.sync_dir and enforcer.quarantined:
+                    print("  [HUB SYNC PAUSED] Device quarantined — Project Hub sync locked", flush=True)
 
             except urllib.error.HTTPError as he:
                 print(f"[{time.strftime('%H:%M:%S')}] Server rejected telemetry ({he.code}): {he.read().decode('utf-8', 'ignore')}")

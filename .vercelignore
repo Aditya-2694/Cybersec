@@ -2,6 +2,7 @@ __pycache__/
 *.pyc
 /*.py
 agent/
+data/
 .git/
 README.md
 CHANGES.md

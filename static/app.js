@@ -5,7 +5,7 @@
  */
 
 const state = {
-  activeSection: "simulated", // simulated | real
+  activeSection: "simulated", // simulated | real | hub
   data: null,
   selectedNodeId: "device-4",
   hoveredNodeId: null,
@@ -29,7 +29,22 @@ const state = {
   selectedRealId: null,
   seenRealNotifSeq: 0,
   lastEnrollCommands: null,
+
+  // Project Hub section state
+  hubData: null,
+  activeRepo: "project-alpha",
+  hubExpandedFile: null,
+  hubCleared: false,
 };
+
+function escapeHtml(val) {
+  return String(val ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
 
 const canvas = document.getElementById("topology-canvas");
 const ctx = canvas.getContext("2d");
@@ -111,21 +126,26 @@ async function pollState() {
 /* ---------------- Section Mode Switching ---------------- */
 
 function switchSection(mode) {
-  state.activeSection = mode === "real" ? "real" : "simulated";
+  state.activeSection = ["simulated", "real", "hub"].includes(mode) ? mode : "simulated";
+  const isSim = state.activeSection === "simulated";
   const isReal = state.activeSection === "real";
+  const isHub = state.activeSection === "hub";
 
-  document.getElementById("tab-sim-mode").classList.toggle("active", !isReal);
+  document.getElementById("tab-sim-mode").classList.toggle("active", isSim);
   document.getElementById("tab-real-mode").classList.toggle("active", isReal);
+  document.getElementById("tab-hub-mode").classList.toggle("active", isHub);
 
-  document.getElementById("section-simulated").classList.toggle("hidden", isReal);
+  document.getElementById("section-simulated").classList.toggle("hidden", !isSim);
   document.getElementById("section-real").classList.toggle("hidden", !isReal);
+  document.getElementById("section-hub").classList.toggle("hidden", !isHub);
 
-  document.getElementById("sim-kpi-strip").classList.toggle("hidden", isReal);
+  document.getElementById("sim-kpi-strip").classList.toggle("hidden", !isSim);
   document.getElementById("real-kpi-strip").classList.toggle("hidden", !isReal);
+  document.getElementById("hub-kpi-strip").classList.toggle("hidden", !isHub);
 
   setTimeout(() => {
     if (isReal) resizeRealCanvas();
-    else resizeCanvas();
+    else if (isSim) resizeCanvas();
   }, 30);
 }
 
@@ -1409,6 +1429,10 @@ window.openReportModal = openReportModal;
 
 document.getElementById("tab-sim-mode").onclick = () => switchSection("simulated");
 document.getElementById("tab-real-mode").onclick = () => switchSection("real");
+document.getElementById("tab-hub-mode").onclick = () => {
+  switchSection("hub");
+  pollHubState();
+};
 
 document.getElementById("btn-sim-attack").onclick = () => {
   const scenario = document.getElementById("attack-scenario-select").value || "exfiltration";
@@ -1547,9 +1571,469 @@ document.getElementById("btn-copy-test-cmd").onclick = () => {
     navigator.clipboard?.writeText(state.lastEnrollCommands.test_anomaly_command);
   }
 };
+document.getElementById("btn-use-in-hub").onclick = () => {
+  if (state.lastEnrollCommands) {
+    setHubCredentials(state.lastEnrollCommands.device_id, state.lastEnrollCommands.token);
+    switchSection("hub");
+    verifyHubClearance();
+  }
+};
+
+/* ---------------- SECTION 3: Zero-Trust Project Hub (GitHub Vault) ---------------- */
+
+function loadHubCredentials() {
+  const savedId = localStorage.getItem("dd_hub_device_id") || "";
+  const savedTok = localStorage.getItem("dd_hub_device_token") || "";
+  document.getElementById("hub-device-id").value = savedId;
+  document.getElementById("hub-device-token").value = savedTok;
+}
+
+function setHubCredentials(devId, token) {
+  document.getElementById("hub-device-id").value = devId || "";
+  document.getElementById("hub-device-token").value = token || "";
+  localStorage.setItem("dd_hub_device_id", devId || "");
+  localStorage.setItem("dd_hub_device_token", token || "");
+}
+
+function getHubCredentials() {
+  const device_id = document.getElementById("hub-device-id").value.trim();
+  const token = document.getElementById("hub-device-token").value.trim();
+  localStorage.setItem("dd_hub_device_id", device_id);
+  localStorage.setItem("dd_hub_device_token", token);
+  return { device_id, token };
+}
+
+function showHubFeedback(msg, isError = false) {
+  const el = document.getElementById("hub-action-feedback");
+  el.textContent = msg;
+  el.className = `hub-feedback${isError ? " error" : ""}`;
+  el.classList.remove("hidden");
+}
+
+async function pollHubState() {
+  try {
+    const res = await fetch(`${state.realServerUrl}/api/hub/state`, { cache: "no-store" });
+    const ctype = res.headers.get("content-type") || "";
+    if (!res.ok || !ctype.includes("application/json")) return;
+    const hdata = await res.json();
+    state.hubData = hdata;
+    applyHubState(hdata);
+  } catch (err) {
+    // Offline fallback ignored unless user interacts
+  }
+}
+
+async function verifyHubClearance() {
+  const { device_id, token } = getHubCredentials();
+  const pill = document.getElementById("hub-gate-pill");
+  const desc = document.getElementById("hub-gate-desc");
+
+  if (!device_id || !token) {
+    pill.className = "stage-pill";
+    pill.textContent = "ZERO-TRUST GATE: VERIFY DEVICE";
+    desc.textContent = "Enter your enrolled Device ID and Agent Token while doomsday_agent.py is running.";
+    return false;
+  }
+
+  try {
+    const res = await fetch(`${state.realServerUrl}/api/hub/clearance`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ device_id, token }),
+    });
+    const out = await res.json();
+    state.hubCleared = !!out.ok;
+    pill.className = "stage-pill";
+    if (out.ok) {
+      pill.classList.add("stage-resolved");
+      pill.textContent = `CLEARED: ${out.device_label.toUpperCase()} (${out.risk_score}/100)`;
+      desc.textContent = `${out.message} You can safely push & pull project files.`;
+    } else {
+      pill.classList.add("stage-attack");
+      pill.textContent = `BLOCKED: ${out.code || "DENIED"}`;
+      desc.textContent = out.message || "Project Hub access denied.";
+    }
+    return !!out.ok;
+  } catch (err) {
+    pill.className = "stage-pill stage-attack";
+    pill.textContent = "CENTRAL SERVER OFFLINE";
+    desc.textContent = `Start "python server.py" at ${state.realServerUrl} to access Project Hub.`;
+    return false;
+  }
+}
+
+function applyHubState(hdata) {
+  if (!hdata || !hdata.repos) return;
+  const rep = hdata.report || {};
+
+  document.getElementById("hkpi-repos").textContent = rep.total_repos ?? hdata.repos.length;
+  document.getElementById("hkpi-files").textContent = rep.total_files ?? 0;
+  document.getElementById("hkpi-cleared").textContent = rep.safe_devices_count ?? 0;
+  document.getElementById("hkpi-blocked").textContent = rep.blocked_devices_count ?? 0;
+  document.getElementById("hkpi-quarantined").textContent = rep.quarantined_uploads ?? 0;
+
+  const hubBadge = document.getElementById("badge-hub-count");
+  hubBadge.textContent = rep.blocked_devices_count > 0 ? `${rep.blocked_devices_count} Blocked` : `${rep.total_files || 0} Files`;
+  hubBadge.classList.toggle("alert", (rep.blocked_devices_count || 0) > 0);
+
+  // Repo selector
+  const sel = document.getElementById("hub-repo-select");
+  const prev = state.activeRepo;
+  sel.innerHTML = hdata.repos
+    .map((r) => `<option value="${escapeHtml(r.name)}">${escapeHtml(r.name)} (${r.files.length} files)</option>`)
+    .join("");
+  if (hdata.repos.some((r) => r.name === prev)) sel.value = prev;
+  else if (hdata.repos.length) state.activeRepo = hdata.repos[0].name;
+  document.getElementById("hub-repo-tag").textContent = state.activeRepo;
+
+  // Files table
+  const activeRepoObj = hdata.repos.find((r) => r.name === state.activeRepo) || hdata.repos[0];
+  const tbody = document.getElementById("hub-files-tbody");
+  const files = activeRepoObj ? activeRepoObj.files : [];
+
+  if (!files.length) {
+    tbody.innerHTML = `<tr><td colspan="7" style="color:#94a3b8;text-align:center;padding:20px;">No files in this repository yet. Push your first file above!</td></tr>`;
+  } else {
+    tbody.innerHTML = files
+      .map(
+        (f) => `
+      <tr>
+        <td><strong>📄 ${escapeHtml(f.filename)}</strong></td>
+        <td><code>v${f.latest_version}</code></td>
+        <td>${escapeHtml(f.size_human)}</td>
+        <td><code>${escapeHtml(f.sha_short)}</code></td>
+        <td>${escapeHtml(f.uploaded_by)}</td>
+        <td style="max-width:190px;overflow:hidden;text-overflow:ellipsis;" title="${escapeHtml(f.commit_message)}">${escapeHtml(f.commit_message)}</td>
+        <td>
+          <button class="btn btn-report btn-sm" onclick="pullHubFile('${escapeHtml(f.filename)}')">⬇ Pull</button>
+          <button class="btn btn-secondary btn-sm" onclick="toggleHubVersions('${escapeHtml(f.filename)}')">🕒 (${f.versions.length})</button>
+        </td>
+      </tr>`
+      )
+      .join("");
+  }
+
+  // Version history drawer
+  const drawer = document.getElementById("hub-versions-drawer");
+  if (state.hubExpandedFile && files.some((x) => x.filename === state.hubExpandedFile)) {
+    const fObj = files.find((x) => x.filename === state.hubExpandedFile);
+    drawer.classList.remove("hidden");
+    drawer.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+        <strong style="font-size:12px;">Version History: ${escapeHtml(fObj.filename)}</strong>
+        <button class="btn btn-ghost btn-sm" onclick="toggleHubVersions(null)">✕</button>
+      </div>
+      ${fObj.versions
+        .map(
+          (v) => `
+        <div class="hub-ver-row">
+          <div><code>v${v.version}</code> · ${escapeHtml(v.size_human)} · <code>${escapeHtml(v.sha_short)}</code> · ${escapeHtml(v.uploaded_by)} · <em>${escapeHtml(v.commit_message)}</em></div>
+          <div style="display:flex;gap:5px;">
+            <button class="btn btn-secondary btn-sm" onclick="pullHubFile('${escapeHtml(fObj.filename)}', ${v.version})">⬇ v${v.version}</button>
+            ${v.version !== fObj.latest_version ? `<button class="btn btn-isolate btn-sm" onclick="rollbackHubFile('${escapeHtml(fObj.filename)}', ${v.version})">↺ Restore</button>` : ""}
+          </div>
+        </div>`
+        )
+        .join("")}
+    `;
+  } else {
+    drawer.classList.add("hidden");
+  }
+
+  // Zero-Trust Device Gate sidebar list
+  const gateList = document.getElementById("hub-device-gate-list");
+  const devs = (state.realData && state.realData.devices) || [];
+  document.getElementById("hub-cleared-tag").textContent = `${rep.safe_devices_count || 0} Cleared`;
+  if (!devs.length) {
+    gateList.innerHTML = `<div style="color:#94a3b8;font-size:11.5px;">No real devices authorized yet.</div>`;
+  } else {
+    gateList.innerHTML = devs
+      .map((d) => {
+        const cleared = d.online && d.status === "safe" && !d.isolated;
+        const badgeCls = cleared ? "st-safe" : d.isolated ? "st-isolated" : d.online ? "st-compromised" : "st-pending";
+        const badgeTxt = cleared ? "CLEARED" : d.isolated ? "BLOCKED (ISOLATED)" : d.online ? d.status.toUpperCase() : "OFFLINE";
+        return `
+          <div class="hub-dev-row" onclick="document.getElementById('hub-device-id').value='${escapeHtml(d.device_id)}';verifyHubClearance();">
+            <div class="dev-meta">
+              <span class="dev-name">${escapeHtml(d.label)} <code style="font-size:10px;color:#94a3b8;">(${escapeHtml(d.device_id)})</code></span>
+              <span class="dev-sub">${escapeHtml(d.ip)} · Risk ${d.risk_score}/100</span>
+            </div>
+            <span class="status-pill ${badgeCls}">${badgeTxt}</span>
+          </div>`;
+      })
+      .join("");
+  }
+
+  // Quarantined Uploads Shield
+  const qList = document.getElementById("hub-quarantine-list");
+  const qItems = hdata.quarantined || [];
+  document.getElementById("hub-q-tag").textContent = `${qItems.length} Blocked`;
+  if (!qItems.length) {
+    qList.innerHTML = `<div style="color:#94a3b8;font-size:11px;">No malicious uploads detected.</div>`;
+  } else {
+    qList.innerHTML = qItems
+      .slice(0, 8)
+      .map(
+        (q) => `
+      <div class="transfer-row tx-denied">
+        <div><strong>${escapeHtml(q.filename)}</strong> (${escapeHtml(q.device)})<div style="font-size:10px;color:#fca5a5;">${escapeHtml(q.reason)}</div></div>
+        <span class="tx-outcome" style="color:#fca5a5;">QUARANTINED</span>
+      </div>`
+      )
+      .join("");
+  }
+
+  // Hub Audit Log
+  const hFeed = document.getElementById("hub-event-feed");
+  const hEvs = hdata.events || [];
+  document.getElementById("hub-event-count").textContent = `${hEvs.length} events`;
+  hFeed.innerHTML = hEvs
+    .slice(0, 22)
+    .map(
+      (ev) => `
+    <div class="event-item sev-${ev.severity}">
+      <span class="event-time">${escapeHtml(ev.time)}</span>
+      <strong>${escapeHtml(ev.device)}</strong> · ${escapeHtml(ev.action)} <code>${escapeHtml(ev.file)}</code> → <strong>${escapeHtml(ev.outcome)}</strong>
+    </div>`
+    )
+    .join("");
+
+  // Keep clearance banner updated if credentials filled
+  if (document.getElementById("hub-device-id").value.trim() && document.getElementById("hub-device-token").value.trim()) {
+    verifyHubClearance();
+  }
+}
+
+function arrayBufferToBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+document.getElementById("hub-repo-select").onchange = (e) => {
+  state.activeRepo = e.target.value;
+  state.hubExpandedFile = null;
+  if (state.hubData) applyHubState(state.hubData);
+};
+
+document.getElementById("hub-create-repo-form").onsubmit = async (e) => {
+  e.preventDefault();
+  const name = document.getElementById("hub-new-repo-name").value.trim();
+  if (!name) return;
+  try {
+    const res = await fetch(`${state.realServerUrl}/api/hub/repos`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    const out = await res.json();
+    if (out.ok && out.state) {
+      state.activeRepo = out.repo;
+      state.hubData = out.state;
+      document.getElementById("hub-new-repo-name").value = "";
+      applyHubState(out.state);
+      showHubFeedback(`Repository '${out.repo}' ready.`, false);
+    }
+  } catch (err) {
+    showHubFeedback("Cannot reach Central Server to create repository.", true);
+  }
+};
+
+document.getElementById("btn-hub-verify").onclick = () => verifyHubClearance();
+
+document.getElementById("hub-push-form").onsubmit = async (e) => {
+  e.preventDefault();
+  const { device_id, token } = getHubCredentials();
+  if (!device_id || !token) {
+    showHubFeedback("Enter your Device ID and Agent Token first.", true);
+    return;
+  }
+
+  const fileInput = document.getElementById("hub-file-input");
+  const quickName = document.getElementById("hub-quick-filename").value.trim();
+  const quickBody = document.getElementById("hub-quick-content").value;
+  const commitMsg = document.getElementById("hub-commit-msg").value.trim() || "Push file";
+
+  let filename = "";
+  let contentB64 = "";
+
+  if (fileInput.files && fileInput.files.length > 0) {
+    const file = fileInput.files[0];
+    filename = file.name;
+    const buf = await file.arrayBuffer();
+    contentB64 = arrayBufferToBase64(buf);
+  } else if (quickName) {
+    filename = quickName;
+    const enc = new TextEncoder().encode(quickBody);
+    contentB64 = arrayBufferToBase64(enc.buffer);
+  } else {
+    showHubFeedback("Choose a file from disk OR enter a quick filename & content.", true);
+    return;
+  }
+
+  try {
+    const res = await fetch(`${state.realServerUrl}/api/hub/push`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        device_id,
+        token,
+        repo: state.activeRepo,
+        filename,
+        commit_message: commitMsg,
+        content_b64: contentB64,
+      }),
+    });
+    const out = await res.json();
+    if (out.state) {
+      state.hubData = out.state;
+      applyHubState(out.state);
+    }
+    if (!res.ok || !out.ok) {
+      showHubFeedback(out.error || "Push denied by Project Hub Security Gate.", true);
+    } else {
+      fileInput.value = "";
+      document.getElementById("hub-quick-filename").value = "";
+      document.getElementById("hub-quick-content").value = "";
+      document.getElementById("hub-commit-msg").value = "";
+      showHubFeedback(`Pushed '${filename}' v${out.version.version} (SHA-256 ${out.version.sha_short}, CLEAN).`, false);
+    }
+    pollRealState();
+  } catch (err) {
+    showHubFeedback("Central Server unreachable.", true);
+  }
+};
+
+window.pullHubFile = async (filename, version = null) => {
+  const { device_id, token } = getHubCredentials();
+  if (!device_id || !token) {
+    showHubFeedback("Enter your Device ID and Agent Token first to pull files.", true);
+    return;
+  }
+  const params = new URLSearchParams({
+    device_id,
+    token,
+    repo: state.activeRepo,
+    file: filename,
+  });
+  if (version) params.set("version", String(version));
+
+  try {
+    const res = await fetch(`${state.realServerUrl}/api/hub/download?${params.toString()}`, { cache: "no-store" });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({ error: "Access denied" }));
+      showHubFeedback(errData.error || `Download blocked (${res.status})`, true);
+      pollHubState();
+      pollRealState();
+      return;
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+    showHubFeedback(`Pulled '${filename}' cleanly from '${state.activeRepo}'.`, false);
+    pollHubState();
+  } catch (err) {
+    showHubFeedback("Central Server unreachable.", true);
+  }
+};
+
+window.toggleHubVersions = (filename) => {
+  state.hubExpandedFile = state.hubExpandedFile === filename ? null : filename;
+  if (state.hubData) applyHubState(state.hubData);
+};
+
+window.rollbackHubFile = async (filename, version) => {
+  const { device_id, token } = getHubCredentials();
+  try {
+    const res = await fetch(`${state.realServerUrl}/api/hub/rollback`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ device_id, token, repo: state.activeRepo, filename, version }),
+    });
+    const out = await res.json();
+    if (out.state) {
+      state.hubData = out.state;
+      applyHubState(out.state);
+    }
+    if (!res.ok || !out.ok) {
+      showHubFeedback(out.error || "Rollback denied.", true);
+    } else {
+      showHubFeedback(`Restored '${filename}' to v${version} as v${out.version.version}.`, false);
+    }
+  } catch (err) {
+    showHubFeedback("Central Server unreachable.", true);
+  }
+};
+
+document.getElementById("btn-hub-test-bulk").onclick = async () => {
+  const { device_id } = getHubCredentials();
+  if (!device_id) {
+    showHubFeedback("Enter or select a Device ID first to test bulk pull protection.", true);
+    return;
+  }
+  try {
+    const res = await fetch(`${state.realServerUrl}/api/hub/test-bulk-pull`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ device_id, repo: state.activeRepo }),
+    });
+    const hdata = await res.json();
+    state.hubData = hdata;
+    applyHubState(hdata);
+    pollRealState();
+    showHubFeedback(`Bulk pull spike simulated for '${device_id}' — Zero-Trust Gate locked Hub access!`, true);
+  } catch (err) {
+    showHubFeedback("Central Server unreachable.", true);
+  }
+};
+
+document.getElementById("btn-hub-report").onclick = () => {
+  if (!state.hubData || !state.hubData.report) return;
+  const r = state.hubData.report;
+  document.getElementById("report-timestamp").textContent = `Real Project Hub Report · ${r.generated_at}`;
+  const blockedRows = (r.blocked_devices || [])
+    .map(
+      (b) => `<tr><td>${escapeHtml(b.label)}</td><td>${escapeHtml(b.ip)}</td><td><span class="status-pill st-${escapeHtml(b.status)}">${escapeHtml(b.status)}</span></td><td>0% Hub Access (Blocked)</td></tr>`
+    )
+    .join("");
+  const safeRows = (r.safe_devices || [])
+    .map(
+      (s) => `<tr><td>${escapeHtml(s.label)}</td><td>${escapeHtml(s.ip)}</td><td><span class="status-pill st-safe">safe</span></td><td>${s.risk}/100 (Cleared)</td></tr>`
+    )
+    .join("");
+
+  document.getElementById("report-body").innerHTML = `
+    <div class="report-banner">
+      <strong>Vault Status:</strong> ${escapeHtml(r.vault_status)}<br/>
+      <strong>Protected Repositories:</strong> ${r.total_repos} (${r.total_files} clean files)<br/>
+      <strong>Malicious Uploads Quarantined:</strong> ${r.quarantined_uploads}
+    </div>
+    <div class="report-grid">
+      <div class="report-box"><h4>Cleared Real Teammates</h4><strong>${r.safe_devices_count} Online &amp; Safe</strong></div>
+      <div class="report-box"><h4>Blocked / Compromised Hosts</h4><strong style="color:#fca5a5;">${r.blocked_devices_count} Quarantined (0% Access)</strong></div>
+    </div>
+    <div>
+      <h4 style="font-size:12px;color:#94a3b8;margin-bottom:6px;text-transform:uppercase;">Live Device Gate Verification</h4>
+      <table class="report-table">
+        <thead><tr><th>Device</th><th>IP</th><th>Status</th><th>Hub Clearance</th></tr></thead>
+        <tbody>${blockedRows}${safeRows || '<tr><td colspan="4" style="color:#94a3b8;">No online real devices currently cleared.</td></tr>'}</tbody>
+      </table>
+    </div>
+  `;
+  document.getElementById("report-modal").classList.remove("hidden");
+};
 
 /* ---------------- Init ---------------- */
 
+loadHubCredentials();
 window.addEventListener("resize", () => {
   resizeCanvas();
   resizeRealCanvas();
@@ -1557,6 +2041,8 @@ window.addEventListener("resize", () => {
 resizeCanvas();
 pollState();
 pollRealState();
+pollHubState();
 setInterval(pollState, 1000);
 setInterval(pollRealState, 1500);
+setInterval(pollHubState, 1500);
 requestAnimationFrame(renderTopology);
