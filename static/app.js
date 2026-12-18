@@ -5,7 +5,8 @@
  */
 
 const state = {
-  activeSection: "simulated", // simulated | real | hub
+  activeSection: "simulated", // simulated | real
+  activeRealSubView: "agents", // agents | hub
   data: null,
   selectedNodeId: "device-4",
   hoveredNodeId: null,
@@ -126,27 +127,47 @@ async function pollState() {
 /* ---------------- Section Mode Switching ---------------- */
 
 function switchSection(mode) {
-  state.activeSection = ["simulated", "real", "hub"].includes(mode) ? mode : "simulated";
+  state.activeSection = mode === "real" ? "real" : "simulated";
   const isSim = state.activeSection === "simulated";
   const isReal = state.activeSection === "real";
-  const isHub = state.activeSection === "hub";
+  const isHubSub = isReal && state.activeRealSubView === "hub";
 
   document.getElementById("tab-sim-mode").classList.toggle("active", isSim);
   document.getElementById("tab-real-mode").classList.toggle("active", isReal);
-  document.getElementById("tab-hub-mode").classList.toggle("active", isHub);
 
   document.getElementById("section-simulated").classList.toggle("hidden", !isSim);
   document.getElementById("section-real").classList.toggle("hidden", !isReal);
-  document.getElementById("section-hub").classList.toggle("hidden", !isHub);
 
   document.getElementById("sim-kpi-strip").classList.toggle("hidden", !isSim);
-  document.getElementById("real-kpi-strip").classList.toggle("hidden", !isReal);
-  document.getElementById("hub-kpi-strip").classList.toggle("hidden", !isHub);
+  document.getElementById("real-kpi-strip").classList.toggle("hidden", !isReal || isHubSub);
+  document.getElementById("hub-kpi-strip").classList.toggle("hidden", !isHubSub);
 
   setTimeout(() => {
-    if (isReal) resizeRealCanvas();
+    if (isReal && state.activeRealSubView === "agents") resizeRealCanvas();
     else if (isSim) resizeCanvas();
   }, 30);
+}
+
+function switchRealSubView(sub) {
+  state.activeRealSubView = sub === "hub" ? "hub" : "agents";
+  const isHub = state.activeRealSubView === "hub";
+
+  document.getElementById("subtab-real-agents").classList.toggle("active", !isHub);
+  document.getElementById("subtab-real-hub").classList.toggle("active", isHub);
+
+  document.getElementById("real-subview-agents").classList.toggle("hidden", isHub);
+  document.getElementById("section-hub").classList.toggle("hidden", !isHub);
+
+  if (state.activeSection === "real") {
+    document.getElementById("real-kpi-strip").classList.toggle("hidden", isHub);
+    document.getElementById("hub-kpi-strip").classList.toggle("hidden", !isHub);
+  }
+
+  if (isHub) {
+    pollHubState();
+  } else {
+    setTimeout(resizeRealCanvas, 30);
+  }
 }
 
 /* ---------------- SECTION 1: Simulated State Application & UI ---------------- */
@@ -1429,10 +1450,8 @@ window.openReportModal = openReportModal;
 
 document.getElementById("tab-sim-mode").onclick = () => switchSection("simulated");
 document.getElementById("tab-real-mode").onclick = () => switchSection("real");
-document.getElementById("tab-hub-mode").onclick = () => {
-  switchSection("hub");
-  pollHubState();
-};
+document.getElementById("subtab-real-agents").onclick = () => switchRealSubView("agents");
+document.getElementById("subtab-real-hub").onclick = () => switchRealSubView("hub");
 
 document.getElementById("btn-sim-attack").onclick = () => {
   const scenario = document.getElementById("attack-scenario-select").value || "exfiltration";
@@ -1574,7 +1593,8 @@ document.getElementById("btn-copy-test-cmd").onclick = () => {
 document.getElementById("btn-use-in-hub").onclick = () => {
   if (state.lastEnrollCommands) {
     setHubCredentials(state.lastEnrollCommands.device_id, state.lastEnrollCommands.token);
-    switchSection("hub");
+    switchSection("real");
+    switchRealSubView("hub");
     verifyHubClearance();
   }
 };

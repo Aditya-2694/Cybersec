@@ -3,9 +3,6 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="color-scheme" content="dark" />
-  <meta name="theme-color" content="#05070f" />
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%231d4ed8'/%3E%3Cstop offset='1' stop-color='%232dd4bf'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath fill='url(%23g)' d='M12 2L3 7v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V7l-9-5z'/%3E%3Ccircle cx='12' cy='12' r='3' fill='%2305070f'/%3E%3C/svg%3E" />
   <title>Project Doomsday — AI Network Defense Command Center</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -25,16 +22,13 @@
       </div>
     </div>
 
-    <!-- Primary 3-Section Mode Switcher -->
+    <!-- Primary 2-Section Mode Switcher -->
     <nav class="mode-switcher" aria-label="Workspace Sections">
       <button class="mode-tab active" id="tab-sim-mode" data-mode="simulated">
         🛰️ Simulated Data <span class="mode-badge" id="badge-sim-count">133</span>
       </button>
       <button class="mode-tab" id="tab-real-mode" data-mode="real">
         💻 Real Devices <span class="mode-badge mode-badge-real" id="badge-real-count">0 Live</span>
-      </button>
-      <button class="mode-tab" id="tab-hub-mode" data-mode="hub">
-        📦 Project Hub <span class="mode-badge mode-badge-real" id="badge-hub-count">1 Files</span>
       </button>
     </nav>
 
@@ -273,12 +267,16 @@
     </main>
   </div>
 
-  <!-- ==================== SECTION 2: REAL DEVICES (LIVE AGENTS) ==================== -->
+  <!-- ==================== SECTION 2: REAL DEVICES & PROJECT HUB ==================== -->
   <div id="section-real" class="section-view hidden">
     <section class="action-bar">
       <div class="scenario-banner">
+        <div class="view-tabs">
+          <button class="tab-btn active" id="subtab-real-agents">🖥️ Live Agents &amp; Mesh</button>
+          <button class="tab-btn" id="subtab-real-hub">📦 Project Hub <span class="mode-badge mode-badge-real" id="badge-hub-count">1 Files</span></button>
+        </div>
         <span class="stage-pill" id="real-conn-pill">CENTRAL AGENT SERVER: CHECKING...</span>
-        <span class="stage-desc" id="real-conn-desc">Enroll authorized computers, deploy the lightweight agent, and monitor real host telemetry.</span>
+        <span class="stage-desc" id="real-conn-desc">Enroll authorized computers, deploy the lightweight agent, and share project files securely.</span>
       </div>
 
       <div class="action-buttons">
@@ -296,232 +294,232 @@
       </div>
     </section>
 
-    <!-- 6-Step Real Agent Pipeline Strip -->
-    <div class="pipeline-strip" id="real-pipeline-strip">
-      <div class="pipe-step" id="pipe-1"><span>1</span> Install Agent on Authorized PC</div>
-      <div class="pipe-step" id="pipe-2"><span>2</span> Collect Host Security Data</div>
-      <div class="pipe-step" id="pipe-3"><span>3</span> Signed HMAC Send to Server</div>
-      <div class="pipe-step" id="pipe-4"><span>4</span> Isolation Forest AI Analysis</div>
-      <div class="pipe-step" id="pipe-5"><span>5</span> Flag Suspicious Devices</div>
-      <div class="pipe-step" id="pipe-6"><span>6</span> Autonomous Defense Action</div>
+    <div id="real-subview-agents" class="subview-container">
+      <!-- 6-Step Real Agent Pipeline Strip -->
+      <div class="pipeline-strip" id="real-pipeline-strip">
+        <div class="pipe-step" id="pipe-1"><span>1</span> Install Agent on Authorized PC</div>
+        <div class="pipe-step" id="pipe-2"><span>2</span> Collect Host Security Data</div>
+        <div class="pipe-step" id="pipe-3"><span>3</span> Signed HMAC Send to Server</div>
+        <div class="pipe-step" id="pipe-4"><span>4</span> Isolation Forest AI Analysis</div>
+        <div class="pipe-step" id="pipe-5"><span>5</span> Flag Suspicious Devices</div>
+        <div class="pipe-step" id="pipe-6"><span>6</span> Autonomous Defense Action</div>
+      </div>
+
+      <main class="real-workspace">
+        <!-- Left: Live Real Topology + Authorized Computers Table -->
+        <section class="real-main-col">
+          <div class="panel-card real-map-card">
+            <div class="panel-header">
+              <h3>Live Real-Host Mesh &amp; Central Server</h3>
+              <span class="mini-tag" id="real-mesh-tag">0 Connected</span>
+            </div>
+            <div class="real-canvas-wrap" id="real-canvas-wrap">
+              <canvas id="real-topology-canvas"></canvas>
+            </div>
+          </div>
+
+          <div class="panel-card real-table-card">
+            <div class="panel-header">
+              <h3>Authorized Computers &amp; Live Agent Telemetry</h3>
+              <span class="mini-tag">Signed HMAC-SHA256</span>
+            </div>
+            <div class="real-table-wrap">
+              <table class="real-table">
+                <thead>
+                  <tr>
+                    <th>Device / Role</th>
+                    <th>Host &amp; IP</th>
+                    <th>CPU / RAM</th>
+                    <th>Out MB/s · Ext</th>
+                    <th>AI Risk</th>
+                    <th>Status</th>
+                    <th>Enforcement</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="real-devices-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- Right Sidebar: Enrollment Wizard + Real AI Inspector + Audit Feed -->
+        <aside class="sidebar">
+          <div class="panel-card" id="real-enroll-card">
+            <div class="panel-header">
+              <h3>Authorize &amp; Install Agent</h3>
+              <span class="mini-tag">Step 1</span>
+            </div>
+            <form id="enroll-form" class="enroll-form">
+              <div class="enroll-fields">
+                <input type="text" id="enroll-name" placeholder="Computer Name (e.g. Lab-PC-01)" required />
+                <select id="enroll-role">
+                  <option value="Workstation">Workstation</option>
+                  <option value="Project File Server">Project File Server</option>
+                  <option value="Developer Laptop">Developer Laptop</option>
+                  <option value="Build Runner">Build Runner</option>
+                </select>
+              </div>
+              <label class="enroll-check">
+                <input type="checkbox" id="enroll-auto-iso" checked />
+                <span>Enable Autonomous AI Isolation for this host</span>
+              </label>
+              <button type="submit" class="btn btn-resolve" style="width:100%;">🔑 Generate Token &amp; Install Command</button>
+            </form>
+
+            <div id="enroll-output" class="enroll-output hidden">
+              <div class="enroll-out-title">Run on your authorized computer:</div>
+              <pre class="cmd-box" id="enroll-cmd-normal"></pre>
+              <div class="cmd-actions">
+                <button type="button" class="btn btn-secondary" id="btn-copy-cmd">📋 Copy Command</button>
+                <button type="button" class="btn btn-attack" id="btn-copy-test-cmd" title="Copy command with --test-anomaly flag to verify end-to-end AI quarantine">⚡ Anomaly Test Cmd</button>
+                <button type="button" class="btn btn-report" id="btn-use-in-hub" title="Load this Device ID &amp; Token into the Project Hub session">📦 Use in Hub</button>
+              </div>
+              <div class="enroll-hint">
+                Add <code>--enforce-firewall</code> (with admin/root) to apply real OS firewall blocks, or run in default Safe Quarantine mode.
+              </div>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <div class="panel-header">
+              <h3>Real Host AI Inspector</h3>
+              <span class="mini-tag" id="real-insp-tag">Select Host</span>
+            </div>
+            <div id="real-inspector" class="inspector-body">
+              <div style="color:#94a3b8;font-size:12px;">Enroll and connect an authorized computer to inspect live CPU, sockets, AI risk breakdown, and trigger defense actions.</div>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <div class="panel-header">
+              <h3>Real Host Telemetry Trend</h3>
+              <span class="mini-tag">Live Agent</span>
+            </div>
+            <canvas id="real-telemetry-chart" height="110"></canvas>
+          </div>
+
+          <div class="panel-card feed-card">
+            <div class="panel-header">
+              <h3>Real Devices Audit &amp; Defense Log</h3>
+              <span class="mini-tag" id="real-event-count">0 events</span>
+            </div>
+            <div class="event-feed" id="real-event-feed"></div>
+          </div>
+        </aside>
+      </main>
     </div>
 
-    <main class="real-workspace">
-      <!-- Left: Live Real Topology + Authorized Computers Table -->
-      <section class="real-main-col">
-        <div class="panel-card real-map-card">
-          <div class="panel-header">
-            <h3>Live Real-Host Mesh &amp; Central Server</h3>
-            <span class="mini-tag" id="real-mesh-tag">0 Connected</span>
-          </div>
-          <div class="real-canvas-wrap" id="real-canvas-wrap">
-            <canvas id="real-topology-canvas"></canvas>
-          </div>
+    <!-- Sub-view 2 inside Real Devices: ZERO-TRUST PROJECT HUB (GITHUB VAULT) -->
+    <div id="section-hub" class="subview-container hidden">
+      <section class="action-bar hub-sub-bar">
+        <div class="scenario-banner">
+          <span class="stage-pill" id="hub-gate-pill">ZERO-TRUST GATE: VERIFY DEVICE</span>
+          <span class="stage-desc" id="hub-gate-desc">Connect with your Device ID &amp; Agent Token while doomsday_agent.py is running to push or pull project files.</span>
         </div>
 
-        <div class="panel-card real-table-card">
-          <div class="panel-header">
-            <h3>Authorized Computers &amp; Live Agent Telemetry</h3>
-            <span class="mini-tag">Signed HMAC-SHA256</span>
+        <div class="action-buttons">
+          <div class="hub-auth-bar">
+            <input type="text" id="hub-device-id" placeholder="Device ID (e.g. real-dev-1)" />
+            <input type="password" id="hub-device-token" placeholder="Agent Token (dd_tok_...)" />
+            <button class="btn btn-resolve" id="btn-hub-verify">🔐 Verify Clearance</button>
           </div>
-          <div class="real-table-wrap">
-            <table class="real-table">
-              <thead>
-                <tr>
-                  <th>Device / Role</th>
-                  <th>Host &amp; IP</th>
-                  <th>CPU / RAM</th>
-                  <th>Out MB/s · Ext</th>
-                  <th>AI Risk</th>
-                  <th>Status</th>
-                  <th>Enforcement</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody id="real-devices-tbody"></tbody>
-            </table>
-          </div>
+          <button class="btn btn-attack" id="btn-hub-test-bulk" title="Simulate abnormal bulk file download from this device to test Hub lockdown">⚡ Test Bulk Pull</button>
+          <button class="btn btn-report" id="btn-hub-report">📋 Hub Security Report</button>
         </div>
       </section>
 
-      <!-- Right Sidebar: Enrollment Wizard + Real AI Inspector + Audit Feed -->
-      <aside class="sidebar">
-        <div class="panel-card" id="real-enroll-card">
-          <div class="panel-header">
-            <h3>Authorize &amp; Install Agent</h3>
-            <span class="mini-tag">Step 1</span>
-          </div>
-          <form id="enroll-form" class="enroll-form">
-            <div class="enroll-fields">
-              <input type="text" id="enroll-name" placeholder="Computer Name (e.g. Lab-PC-01)" required />
-              <select id="enroll-role">
-                <option value="Workstation">Workstation</option>
-                <option value="Project File Server">Project File Server</option>
-                <option value="Developer Laptop">Developer Laptop</option>
-                <option value="Build Runner">Build Runner</option>
-              </select>
+      <main class="real-workspace">
+        <section class="real-main-col">
+          <div class="panel-card">
+            <div class="panel-header">
+              <h3>Project Repositories &amp; File Push (GitHub Vault)</h3>
+              <span class="mini-tag" id="hub-repo-tag">project-alpha</span>
             </div>
-            <label class="enroll-check">
-              <input type="checkbox" id="enroll-auto-iso" checked />
-              <span>Enable Autonomous AI Isolation for this host</span>
-            </label>
-            <button type="submit" class="btn btn-resolve" style="width:100%;">🔑 Generate Token &amp; Install Command</button>
-          </form>
 
-          <div id="enroll-output" class="enroll-output hidden">
-            <div class="enroll-out-title">Run on your authorized computer:</div>
-            <pre class="cmd-box" id="enroll-cmd-normal"></pre>
-            <div class="cmd-actions">
-              <button type="button" class="btn btn-secondary" id="btn-copy-cmd">📋 Copy Command</button>
-              <button type="button" class="btn btn-attack" id="btn-copy-test-cmd" title="Copy command with --test-anomaly flag to verify end-to-end AI quarantine">⚡ Anomaly Test Cmd</button>
-              <button type="button" class="btn btn-report" id="btn-use-in-hub" title="Load this Device ID &amp; Token into the Project Hub session">📦 Use in Hub</button>
+            <div class="hub-repo-toolbar">
+              <div class="hub-repo-select-wrap">
+                <label for="hub-repo-select">Repository:</label>
+                <select id="hub-repo-select"></select>
+              </div>
+              <form id="hub-create-repo-form" class="hub-new-repo">
+                <input type="text" id="hub-new-repo-name" placeholder="new-project-repo" required />
+                <button type="submit" class="btn btn-secondary btn-sm">+ Create Repo</button>
+              </form>
             </div>
-            <div class="enroll-hint">
-              Add <code>--enforce-firewall</code> (with admin/root) to apply real OS firewall blocks, or run in default Safe Quarantine mode.
-            </div>
-          </div>
-        </div>
 
-        <div class="panel-card">
-          <div class="panel-header">
-            <h3>Real Host AI Inspector</h3>
-            <span class="mini-tag" id="real-insp-tag">Select Host</span>
-          </div>
-          <div id="real-inspector" class="inspector-body">
-            <div style="color:#94a3b8;font-size:12px;">Enroll and connect an authorized computer to inspect live CPU, sockets, AI risk breakdown, and trigger defense actions.</div>
-          </div>
-        </div>
-
-        <div class="panel-card">
-          <div class="panel-header">
-            <h3>Real Host Telemetry Trend</h3>
-            <span class="mini-tag">Live Agent</span>
-          </div>
-          <canvas id="real-telemetry-chart" height="110"></canvas>
-        </div>
-
-        <div class="panel-card feed-card">
-          <div class="panel-header">
-            <h3>Real Devices Audit &amp; Defense Log</h3>
-            <span class="mini-tag" id="real-event-count">0 events</span>
-          </div>
-          <div class="event-feed" id="real-event-feed"></div>
-        </div>
-      </aside>
-    </main>
-  </div>
-
-  <!-- ==================== SECTION 3: ZERO-TRUST PROJECT HUB (GITHUB VAULT) ==================== -->
-  <div id="section-hub" class="section-view hidden">
-    <section class="action-bar">
-      <div class="scenario-banner">
-        <span class="stage-pill" id="hub-gate-pill">ZERO-TRUST GATE: VERIFY DEVICE</span>
-        <span class="stage-desc" id="hub-gate-desc">Connect with your Device ID &amp; Agent Token while doomsday_agent.py is running to push or pull project files.</span>
-      </div>
-
-      <div class="action-buttons">
-        <div class="hub-auth-bar">
-          <input type="text" id="hub-device-id" placeholder="Device ID (e.g. real-dev-1)" />
-          <input type="password" id="hub-device-token" placeholder="Agent Token (dd_tok_...)" />
-          <button class="btn btn-resolve" id="btn-hub-verify">🔐 Verify Clearance</button>
-        </div>
-        <button class="btn btn-attack" id="btn-hub-test-bulk" title="Simulate abnormal bulk file download from this device to test Hub lockdown">⚡ Test Bulk Pull</button>
-        <button class="btn btn-report" id="btn-hub-report">📋 Hub Security Report</button>
-      </div>
-    </section>
-
-    <main class="real-workspace">
-      <!-- Left: GitHub-Style Repo Selector + Push Form + Files Table -->
-      <section class="real-main-col">
-        <div class="panel-card">
-          <div class="panel-header">
-            <h3>Project Repositories &amp; File Push (GitHub Vault)</h3>
-            <span class="mini-tag" id="hub-repo-tag">project-alpha</span>
-          </div>
-
-          <div class="hub-repo-toolbar">
-            <div class="hub-repo-select-wrap">
-              <label for="hub-repo-select">Repository:</label>
-              <select id="hub-repo-select"></select>
-            </div>
-            <form id="hub-create-repo-form" class="hub-new-repo">
-              <input type="text" id="hub-new-repo-name" placeholder="new-project-repo" required />
-              <button type="submit" class="btn btn-secondary btn-sm">+ Create Repo</button>
+            <form id="hub-push-form" class="hub-push-box">
+              <div class="hub-push-grid">
+                <div class="hub-file-picker">
+                  <label class="hub-label">Choose file from computer</label>
+                  <input type="file" id="hub-file-input" />
+                </div>
+                <div>
+                  <label class="hub-label">Or push quick text/code file</label>
+                  <input type="text" id="hub-quick-filename" placeholder="optional filename (e.g. notes.md)" />
+                </div>
+              </div>
+              <textarea id="hub-quick-content" rows="2" placeholder="Optional quick file text/code content (leave empty when uploading a file above)..."></textarea>
+              <div class="hub-commit-row">
+                <input type="text" id="hub-commit-msg" placeholder="Commit message (e.g. feat: add shared module)" required />
+                <button type="submit" class="btn btn-resolve">⬆ Push &amp; Scan File</button>
+              </div>
             </form>
+            <div id="hub-action-feedback" class="hub-feedback hidden"></div>
           </div>
 
-          <form id="hub-push-form" class="hub-push-box">
-            <div class="hub-push-grid">
-              <div class="hub-file-picker">
-                <label class="hub-label">Choose file from computer</label>
-                <input type="file" id="hub-file-input" />
-              </div>
-              <div>
-                <label class="hub-label">Or push quick text/code file</label>
-                <input type="text" id="hub-quick-filename" placeholder="optional filename (e.g. notes.md)" />
-              </div>
+          <div class="panel-card real-table-card">
+            <div class="panel-header">
+              <h3>Shared Project Files (Protected Container)</h3>
+              <span class="mini-tag">SHA-256 Verified</span>
             </div>
-            <textarea id="hub-quick-content" rows="2" placeholder="Optional quick file text/code content (leave empty when uploading a file above)..."></textarea>
-            <div class="hub-commit-row">
-              <input type="text" id="hub-commit-msg" placeholder="Commit message (e.g. feat: add shared module)" required />
-              <button type="submit" class="btn btn-resolve">⬆ Push &amp; Scan File</button>
+            <div class="real-table-wrap">
+              <table class="real-table">
+                <thead>
+                  <tr>
+                    <th>File</th>
+                    <th>Ver</th>
+                    <th>Size</th>
+                    <th>SHA-256</th>
+                    <th>Author Device</th>
+                    <th>Commit</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="hub-files-tbody"></tbody>
+              </table>
             </div>
-          </form>
-          <div id="hub-action-feedback" class="hub-feedback hidden"></div>
-        </div>
+            <div id="hub-versions-drawer" class="hub-versions hidden"></div>
+          </div>
+        </section>
 
-        <div class="panel-card real-table-card">
-          <div class="panel-header">
-            <h3>Shared Project Files (Protected Container)</h3>
-            <span class="mini-tag">SHA-256 Verified</span>
+        <aside class="sidebar">
+          <div class="panel-card">
+            <div class="panel-header">
+              <h3>Zero-Trust Device Gate</h3>
+              <span class="mini-tag" id="hub-cleared-tag">0 Cleared</span>
+            </div>
+            <div id="hub-device-gate-list" class="hub-devices-list"></div>
           </div>
-          <div class="real-table-wrap">
-            <table class="real-table">
-              <thead>
-                <tr>
-                  <th>File</th>
-                  <th>Ver</th>
-                  <th>Size</th>
-                  <th>SHA-256</th>
-                  <th>Author Device</th>
-                  <th>Commit</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody id="hub-files-tbody"></tbody>
-            </table>
-          </div>
-          <div id="hub-versions-drawer" class="hub-versions hidden"></div>
-        </div>
-      </section>
 
-      <!-- Right Sidebar: Device Gate Status + Quarantined Uploads + Hub Audit Log -->
-      <aside class="sidebar">
-        <div class="panel-card">
-          <div class="panel-header">
-            <h3>Zero-Trust Device Gate</h3>
-            <span class="mini-tag" id="hub-cleared-tag">0 Cleared</span>
+          <div class="panel-card">
+            <div class="panel-header">
+              <h3>Quarantined Uploads Shield</h3>
+              <span class="mini-tag danger" id="hub-q-tag">0 Blocked</span>
+            </div>
+            <div id="hub-quarantine-list" class="transfer-log"></div>
           </div>
-          <div id="hub-device-gate-list" class="hub-devices-list"></div>
-        </div>
 
-        <div class="panel-card">
-          <div class="panel-header">
-            <h3>Quarantined Uploads Shield</h3>
-            <span class="mini-tag danger" id="hub-q-tag">0 Blocked</span>
+          <div class="panel-card feed-card">
+            <div class="panel-header">
+              <h3>Project Hub Access &amp; Gate Log</h3>
+              <span class="mini-tag" id="hub-event-count">0 events</span>
+            </div>
+            <div id="hub-event-feed" class="event-feed"></div>
           </div>
-          <div id="hub-quarantine-list" class="transfer-log"></div>
-        </div>
-
-        <div class="panel-card feed-card">
-          <div class="panel-header">
-            <h3>Project Hub Access &amp; Gate Log</h3>
-            <span class="mini-tag" id="hub-event-count">0 events</span>
-          </div>
-          <div id="hub-event-feed" class="event-feed"></div>
-        </div>
-      </aside>
-    </main>
+        </aside>
+      </main>
+    </div>
   </div>
 
   <!-- Pop-up Toast Notification Container -->
