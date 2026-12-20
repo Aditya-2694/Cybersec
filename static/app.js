@@ -1534,7 +1534,6 @@
 
   function renderFleet() {
     const r = state.real;
-    $("fleet-server-url").value = state.serverBase;
     $("fleet-server-status").textContent = state.serverBase ? `Target: ${state.serverBase}` : "Connected to current origin";
 
     if (!r) {
@@ -1716,10 +1715,6 @@
   }
 
   function renderVault() {
-    // Sync clearance inputs without overwriting while typing
-    if (document.activeElement !== $("vault-cred-id")) $("vault-cred-id").value = state.creds.deviceId;
-    if (document.activeElement !== $("vault-cred-token")) $("vault-cred-token").value = state.creds.token;
-
     const cc = $("vault-clearance-card");
     cc.classList.toggle("cleared", state.creds.cleared === true);
     cc.classList.toggle("blocked", state.creds.cleared === false);
@@ -2395,7 +2390,20 @@
       }
     });
 
+    // Hydrate persisted text inputs once (never overwrite during polling)
+    $("fleet-server-url").value = state.serverBase;
+    $("vault-cred-id").value = state.creds.deviceId;
+    $("vault-cred-token").value = state.creds.token;
+
     // Shared Vault
+    $("vault-cred-id").addEventListener("input", (e) => {
+      state.creds.deviceId = e.target.value.trim();
+      state.creds.cleared = null;
+    });
+    $("vault-cred-token").addEventListener("input", (e) => {
+      state.creds.token = e.target.value.trim();
+      state.creds.cleared = null;
+    });
     $("form-clearance").addEventListener("submit", async (e) => {
       e.preventDefault();
       const deviceId = $("vault-cred-id").value.trim();
