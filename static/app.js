@@ -1,5 +1,5 @@
 /* ============================================================================
-   AEGIS HUB — Ground-Up Application Controller
+   KUCING HUB — Ground-Up Application Controller
    Warm Daylight Editorial Workspace · Live Server + Vercel Static Fallback
    ============================================================================ */
 
@@ -2017,7 +2017,7 @@
     mount.innerHTML = `
       <div class="report-head">
         <div>
-          <span class="eyebrow-tiny">Aegis Hub · Executive Security Containment</span>
+          <span class="eyebrow-tiny">Kucing Hub · Executive Security Containment</span>
           <h2>Incident &amp; Containment Report</h2>
           <p class="card-sub">Generated ${esc(rep.generated_at)} · Scenario: ${esc(String(rep.attack_type || "").toUpperCase())}</p>
         </div>
@@ -2047,7 +2047,7 @@
         <h3 style="margin-bottom:10px;font-size:15px;">Outcome Comparison</h3>
         <div class="compare-grid">
           <div class="compare-card good">
-            <h4>With Aegis Hub AI Defense</h4>
+            <h4>With Kucing Hub AI Defense</h4>
             <div class="compare-row"><span>Hub Compromised</span><strong>${comp.with_doomsday.hub_compromised ? "Yes" : "No"}</strong></div>
             <div class="compare-row"><span>Peers Infected</span><strong>${esc(comp.with_doomsday.peers_infected)}</strong></div>
             <div class="compare-row"><span>Files Exfiltrated</span><strong>${esc(comp.with_doomsday.files_exfiltrated)}</strong></div>
@@ -2544,7 +2544,7 @@
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = `aegis-${state.reportMode}-report.json`;
+      a.download = `kucing-${state.reportMode}-report.json`;
       a.click();
     });
 
