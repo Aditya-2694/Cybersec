@@ -471,8 +471,7 @@
       if (
         this.autoIsolate &&
         this.scenarioStage === "attack_detected" &&
-        this.attackStartedAt !== null &&
-        (now - this.attackStartedAt) / 1000 >= 2.2
+        this.attackStartedAt !== null
       ) {
         this._isolateInternal(this.activeTargetId, true);
       }
@@ -585,6 +584,8 @@
         e.status = e.kind === "attack" ? "dormant" : "active";
       }
 
+      const aliases = { lateral_worm: "worm", brute_force: "bruteforce", ddos_flood: "ddos" };
+      scenario = aliases[scenario] || scenario;
       const valid = ["exfiltration", "worm", "bruteforce", "ddos"];
       scenario = valid.includes(scenario) ? scenario : "exfiltration";
       this.activeAttackType = scenario;
@@ -643,7 +644,18 @@
       }
 
       this._addEvent(targetId, `AI/ML ALERT [${scenario.toUpperCase()}]: ${msg}`, "critical");
-      this._pushNotification(title, msg, "critical", targetId, this.autoIsolate ? "auto_isolating" : "manual_isolate");
+      if (this.autoIsolate && targetId !== "project-hub" && targetId !== "hacker-c2") {
+        this._isolateInternal(targetId, true, false);
+        const shortSummary = {
+          exfiltration: `${target.label} hit 486 req/min (88.4 MB/s). AI simultaneously isolated it — Hub egress & C2 tunnel cut.`,
+          worm: `${target.label} probed SMB/SSH on Devices 1–3. AI simultaneously isolated it — lateral spread blocked.`,
+          bruteforce: `${target.label} sent 88 failed logins/min. AI simultaneously isolated it — Hub login protected.`,
+          ddos: `${target.label} hit by 640 req/min (132.5 MB/s) flood. AI simultaneously isolated it — flood sinkholed at edge.`,
+        }[scenario] || `${target.label} flagged critical and simultaneously isolated by AI Defense.`;
+        this._pushNotification(`${title} — Auto-Isolated`, shortSummary, "critical", targetId, "view_report");
+      } else {
+        this._pushNotification(title, msg, "critical", targetId, "isolate_prompt");
+      }
       return this.getState();
     }
 
@@ -694,7 +706,7 @@
       return copyByScenario[this.activeAttackType] || generic;
     }
 
-    _isolateInternal(nodeId, automatic = false) {
+    _isolateInternal(nodeId, automatic = false, notify = true) {
       const node = this.nodes[nodeId];
       if (!node || nodeId === "project-hub" || nodeId === "hacker-c2") return;
       if (!node.isolated) this.threatsIsolatedCount += 1;
@@ -723,7 +735,9 @@
       const modeTxt = automatic ? "AUTO-ISOLATED by AI Defense" : "ISOLATED by Operator";
       const isoCopy = this._scenarioCopy(node, modeTxt);
       this._addEvent(nodeId, isoCopy.eventMsg, "warning");
-      this._pushNotification(isoCopy.title, isoCopy.toastMsg, "warning", nodeId, "view_report");
+      if (notify) {
+        this._pushNotification(isoCopy.title, isoCopy.toastMsg, "warning", nodeId, "view_report");
+      }
     }
 
     isolateNode(nodeId) {
@@ -809,7 +823,24 @@
       target.contributions = res.contributions;
 
       this._addEvent(target.id, `AI/ML ALERT: Unusual outbound surge detected on ${target.label} (Risk ${target.risk_score}/100).`, "critical");
-      this._pushNotification(`Anomaly Detected: ${target.label}`, `ML Isolation Forest flagged ${target.label} (${target.ip}) with risk ${target.risk_score}/100.`, "critical", target.id, "manual_isolate");
+      if (this.autoIsolate) {
+        this._isolateInternal(target.id, true, false);
+        this._pushNotification(
+          `Anomaly Detected & Auto-Isolated: ${target.label}`,
+          `ML Isolation Forest flagged ${target.label} (${target.ip}) with risk ${target.risk_score}/100 and simultaneously quarantined it.`,
+          "critical",
+          target.id,
+          "view_report"
+        );
+      } else {
+        this._pushNotification(
+          `Anomaly Detected: ${target.label}`,
+          `ML Isolation Forest flagged ${target.label} (${target.ip}) with risk ${target.risk_score}/100.`,
+          "critical",
+          target.id,
+          "isolate_prompt"
+        );
+      }
       return this.getState();
     }
 
@@ -838,6 +869,13 @@
     setAutoIsolate(enabled) {
       this.autoIsolate = !!enabled;
       this._addEvent("SYSTEM", `Automated AI Isolation ${this.autoIsolate ? "ENABLED" : "DISABLED"}.`, "info");
+      if (this.autoIsolate) {
+        for (const [nid, node] of Object.entries(this.nodes)) {
+          if (node.compromised && !node.isolated && nid !== "project-hub" && nid !== "hacker-c2") {
+            this._isolateInternal(nid, true);
+          }
+        }
+      }
       return this.getState();
     }
 

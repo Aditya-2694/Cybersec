@@ -353,26 +353,36 @@ class RealDeviceManager:
                         f"AI ALERT: Real host {dev['label']} ({dev['ip']}) flagged COMPROMISED (Risk {score}/100)!",
                         "critical",
                     )
-                    self._push_notification(
-                        title=f"REAL DEVICE THREAT: {dev['label']}",
-                        message=(
-                            f"Host {dev['hostname']} ({dev['ip']}) scored {score}/100 by Isolation Forest. "
-                            + (reasons[0] if reasons else "Abnormal outbound/socket activity detected.")
-                        ),
-                        severity="critical",
-                        device_id=device_id,
-                        action="isolate_real" if not (self.auto_defend and dev["auto_isolate"]) else "auto_defended",
-                    )
-
-                    # Autonomous AI Defense action!
-                    if self.auto_defend and dev["auto_isolate"]:
+                    # Autonomous AI Defense action happens simultaneously with alert!
+                    auto_now = bool(self.auto_defend and dev["auto_isolate"])
+                    if auto_now:
                         self._queue_defense_action(
                             dev,
                             action="ISOLATE",
                             reason="Autonomous AI Defense triggered on critical anomaly score",
                             target_ips=dev["remote_ips"],
                             automatic=True,
+                            notify=False,
                         )
+                    self._push_notification(
+                        title=(
+                            f"REAL DEVICE THREAT & AUTO-ISOLATED: {dev['label']}"
+                            if auto_now
+                            else f"REAL DEVICE THREAT: {dev['label']}"
+                        ),
+                        message=(
+                            f"Host {dev['hostname']} ({dev['ip']}) scored {score}/100 by Isolation Forest. "
+                            + (reasons[0] if reasons else "Abnormal outbound/socket activity detected.")
+                            + (
+                                " AI Defense simultaneously queued host ISOLATE & outbound block."
+                                if auto_now
+                                else ""
+                            )
+                        ),
+                        severity="critical",
+                        device_id=device_id,
+                        action="auto_defended" if auto_now else "isolate_real",
+                    )
 
                 elif cls == "suspicious" and prev_status == "safe":
                     self._add_event(
@@ -424,6 +434,7 @@ class RealDeviceManager:
         reason: str,
         target_ips: Optional[List[str]] = None,
         automatic: bool = False,
+        notify: bool = True,
     ) -> None:
         cmd_id = f"cmd-{int(time.time() * 1000)}-{secrets.token_hex(2)}"
         cmd = {
@@ -445,7 +456,7 @@ class RealDeviceManager:
                 f"{who}: Queued ISOLATE command for {dev['label']} ({reason}).",
                 "warning",
             )
-            if automatic:
+            if automatic and notify:
                 self._push_notification(
                     title=f"Autonomous Defense: {dev['label']} Quarantined",
                     message=(
@@ -570,24 +581,34 @@ class RealDeviceManager:
                     f"HUB SECURITY ALERT: {dev['label']} demanded excessive project files ({len(win)} pulls/15s) — Risk {dev['risk_score']}/100!",
                     "critical",
                 )
-                self._push_notification(
-                    title=f"PROJECT HUB LOCK: {dev['label']} Flagged",
-                    message=(
-                        f"{dev['label']} triggered abnormal Project Hub file demand ({dev['risk_score']}/100). "
-                        "Device access to shared project files is being blocked."
-                    ),
-                    severity="critical",
-                    device_id=device_id,
-                    action="auto_defended" if (self.auto_defend and dev["auto_isolate"]) else "isolate_real",
-                )
-                if self.auto_defend and dev["auto_isolate"]:
+                auto_now = bool(self.auto_defend and dev["auto_isolate"])
+                if auto_now:
                     self._queue_defense_action(
                         dev,
                         action="ISOLATE",
                         reason="Abnormal Project Hub bulk file demand / suspected exfiltration",
                         target_ips=dev.get("remote_ips", []),
                         automatic=True,
+                        notify=False,
                     )
+                self._push_notification(
+                    title=(
+                        f"PROJECT HUB LOCK & AUTO-ISOLATED: {dev['label']}"
+                        if auto_now
+                        else f"PROJECT HUB LOCK: {dev['label']} Flagged"
+                    ),
+                    message=(
+                        f"{dev['label']} triggered abnormal Project Hub file demand ({dev['risk_score']}/100). "
+                        + (
+                            "AI Defense simultaneously blocked Hub access and queued host ISOLATE."
+                            if auto_now
+                            else "Device access to shared project files is being blocked."
+                        )
+                    ),
+                    severity="critical",
+                    device_id=device_id,
+                    action="auto_defended" if auto_now else "isolate_real",
+                )
                 return {"triggered": True, "risk_score": dev["risk_score"], "isolated": dev["isolated"]}
             return {"triggered": False}
 

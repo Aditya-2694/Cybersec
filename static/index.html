@@ -3,549 +3,932 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Project Doomsday — AI Network Defense Command Center</title>
-  <link rel="stylesheet" href="/styles.css" />
+  <title>Aegis Hub — AI Zero-Trust Security Workspace</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("aegis_theme");
+        if (t !== "dark" && t !== "light") {
+          t = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        }
+        document.documentElement.dataset.theme = t;
+      } catch (e) {
+        document.documentElement.dataset.theme = "light";
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <!-- Top Command Header -->
-  <header class="topbar">
-    <div class="brand">
-      <div class="brand-logo" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M12 2L3 7v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V7l-9-5z"/>
-          <circle cx="12" cy="12" r="3"/>
-        </svg>
-      </div>
-      <div>
-        <div class="brand-title">PROJECT DOOMSDAY <span class="badge-live"><span class="dot-pulse"></span>AI DEFENSE ONLINE</span></div>
-        <div class="brand-sub">Multi-Network Anomaly Detection, Isolation &amp; Remediation Command Center</div>
-      </div>
-    </div>
-
-    <!-- Primary 2-Section Mode Switcher -->
-    <nav class="mode-switcher" aria-label="Workspace Sections">
-      <button class="mode-tab active" id="tab-sim-mode" data-mode="simulated">
-        🛰️ Simulated Data <span class="mode-badge" id="badge-sim-count">133</span>
-      </button>
-      <button class="mode-tab" id="tab-real-mode" data-mode="real">
-        💻 Real Devices <span class="mode-badge mode-badge-real" id="badge-real-count">0 Live</span>
-      </button>
-    </nav>
-
-    <div class="kpi-strip" id="sim-kpi-strip">
-      <div class="kpi-card">
-        <span class="kpi-label">Monitored</span>
-        <span class="kpi-val" id="kpi-total">0</span>
-      </div>
-      <div class="kpi-card kpi-safe">
-        <span class="kpi-label">Healthy</span>
-        <span class="kpi-val" id="kpi-safe">0</span>
-      </div>
-      <div class="kpi-card kpi-warn">
-        <span class="kpi-label">Suspicious</span>
-        <span class="kpi-val" id="kpi-suspicious">0</span>
-      </div>
-      <div class="kpi-card kpi-danger">
-        <span class="kpi-label">Compromised</span>
-        <span class="kpi-val" id="kpi-compromised">0</span>
-      </div>
-      <div class="kpi-card kpi-iso">
-        <span class="kpi-label">Isolated</span>
-        <span class="kpi-val" id="kpi-isolated">0</span>
-      </div>
-      <div class="kpi-card" title="Computed live by validating Isolation Forest against 140 labeled vectors">
-        <span class="kpi-label">ML F1 / Acc</span>
-        <span class="kpi-val" id="kpi-acc">--</span>
-      </div>
-    </div>
-
-    <div class="kpi-strip hidden" id="real-kpi-strip">
-      <div class="kpi-card">
-        <span class="kpi-label">Authorized</span>
-        <span class="kpi-val" id="rkpi-enrolled">0</span>
-      </div>
-      <div class="kpi-card kpi-safe">
-        <span class="kpi-label">Online</span>
-        <span class="kpi-val" id="rkpi-online">0</span>
-      </div>
-      <div class="kpi-card kpi-warn">
-        <span class="kpi-label">Suspicious</span>
-        <span class="kpi-val" id="rkpi-suspicious">0</span>
-      </div>
-      <div class="kpi-card kpi-danger">
-        <span class="kpi-label">Compromised</span>
-        <span class="kpi-val" id="rkpi-compromised">0</span>
-      </div>
-      <div class="kpi-card kpi-iso">
-        <span class="kpi-label">Isolated</span>
-        <span class="kpi-val" id="rkpi-isolated">0</span>
-      </div>
-    </div>
-
-    <div class="kpi-strip hidden" id="hub-kpi-strip">
-      <div class="kpi-card">
-        <span class="kpi-label">Repos</span>
-        <span class="kpi-val" id="hkpi-repos">1</span>
-      </div>
-      <div class="kpi-card kpi-safe">
-        <span class="kpi-label">Clean Files</span>
-        <span class="kpi-val" id="hkpi-files">1</span>
-      </div>
-      <div class="kpi-card kpi-safe">
-        <span class="kpi-label">Cleared Hosts</span>
-        <span class="kpi-val" id="hkpi-cleared">0</span>
-      </div>
-      <div class="kpi-card kpi-danger">
-        <span class="kpi-label">Blocked Hosts</span>
-        <span class="kpi-val" id="hkpi-blocked">0</span>
-      </div>
-      <div class="kpi-card kpi-warn">
-        <span class="kpi-label">Quarantined</span>
-        <span class="kpi-val" id="hkpi-quarantined">0</span>
-      </div>
-    </div>
-  </header>
-
-  <!-- ==================== SECTION 1: SIMULATED DATA ==================== -->
-  <div id="section-simulated" class="section-view">
-    <section class="action-bar">
-      <div class="scenario-banner">
-        <span class="stage-pill" id="stage-pill">STATUS: HEALTHY NETWORK</span>
-        <span class="stage-desc" id="stage-desc">Devices 1–4 sharing project files normally via Project File Hub.</span>
-      </div>
-
-      <div class="action-buttons">
-        <select id="attack-scenario-select" class="scenario-select" title="Choose simulated cyberattack type">
-          <option value="exfiltration">File Exfiltration (Device 4 → Hub)</option>
-          <option value="worm">Lateral Worm Spread (Device 4 → Devices 1–3)</option>
-          <option value="bruteforce">Brute-Force / Credential Stuffing (Dev Internet A → Hub)</option>
-          <option value="ddos">DDoS / Flood (Core Hub Alpha / Beta)</option>
-        </select>
-        <button class="btn btn-attack" id="btn-sim-attack" title="Launch selected cyberattack scenario">
-          ⚡ Launch Attack
-        </button>
-        <button class="btn btn-isolate" id="btn-isolate-d4" title="Isolate active threat node">
-          🛡️ Isolate Threat
-        </button>
-        <button class="btn btn-report" id="btn-open-report" title="Inspect Security Containment Report">
-          📋 Security Report
-        </button>
-        <button class="btn btn-resolve" id="btn-resolve-d4" title="Run 3-step auto-healing playbook on compromised node">
-          ✅ Resolve Issue
-        </button>
-        <button class="btn btn-secondary" id="btn-random-attack" title="Simulate an anomaly on a random node in the network">
-          🎯 Random Node
-        </button>
-        <button class="btn btn-ghost" id="btn-reset" title="Reset full network simulation">
-          ↺ Reset
+  <div class="app-shell" id="app-shell">
+    <!-- Persistent Workspace Sidebar -->
+    <aside class="sidebar" id="sidebar" aria-label="Workspace Navigation">
+      <div class="sidebar-brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <path class="brand-shield-fill" d="M12 2.5L4.5 5.8V11.8C4.5 16.5 7.7 20.6 12 21.8C16.3 20.6 19.5 16.5 19.5 11.8V5.8L12 2.5Z" fill="#18181B" />
+            <path class="brand-shield-check" d="M8.8 12.1L11.1 14.4L15.6 9.8" stroke="#F6F5F0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </div>
+        <div class="brand-copy">
+          <span class="brand-name">Aegis Hub</span>
+          <span class="brand-sub">Zero-Trust Workspace</span>
+        </div>
+        <button class="icon-btn mobile-only" id="btn-sidebar-close" aria-label="Close navigation">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
         </button>
       </div>
-    </section>
 
-    <main class="workspace" id="workspace">
-      <section class="map-panel">
-        <div class="map-toolbar">
-          <div class="view-tabs">
-            <button class="tab-btn active" id="view-full">Full Network Topology</button>
-            <button class="tab-btn" id="view-hub">Focus: Project Hub &amp; 4 Devices</button>
-          </div>
-          <div class="map-tools-right">
-            <label class="toggle-wrap" title="Automatically isolate compromised nodes after AI detection">
-              <input type="checkbox" id="toggle-auto-isolate" checked />
-              <span class="toggle-slider"></span>
-              <span class="toggle-text">Auto-Isolate AI</span>
-            </label>
-            <button class="icon-btn" id="btn-zoom-in" title="Zoom In">+</button>
-            <button class="icon-btn" id="btn-zoom-out" title="Zoom Out">−</button>
-            <button class="icon-btn" id="btn-zoom-fit" title="Fit View">⌖</button>
-            <button class="tab-btn" id="btn-toggle-sidebar" title="Collapse or expand right command sidebar">⇄ Hide Panel</button>
+      <nav class="sidebar-nav">
+        <div class="nav-group-label">Workspace</div>
+        <button class="nav-item active" data-view="overview">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          <span>Overview</span>
+        </button>
+        <button class="nav-item" data-view="lab">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><circle cx="4.5" cy="6.5" r="2"/><circle cx="19.5" cy="6.5" r="2"/><circle cx="4.5" cy="17.5" r="2"/><circle cx="19.5" cy="17.5" r="2"/><path d="M6.2 7.6L9.5 10.2M17.8 7.6L14.5 10.2M6.2 16.4L9.5 13.8M17.8 16.4L14.5 13.8"/></svg>
+          <span>Threat Lab</span>
+          <span class="nav-badge" id="nav-badge-lab">133</span>
+        </button>
+
+        <div class="nav-group-label">Production</div>
+        <button class="nav-item" data-view="fleet">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+          <span>Live Fleet</span>
+          <span class="nav-badge" id="nav-badge-fleet">0</span>
+        </button>
+        <button class="nav-item" data-view="vault">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/><path d="M12 11v4m0-4l-2 2m2-2l2 2"/></svg>
+          <span>Shared Vault</span>
+          <span class="nav-badge" id="nav-badge-vault">0</span>
+        </button>
+
+        <div class="nav-group-label">Governance</div>
+        <button class="nav-item" data-view="activity">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12h4l2.5-6 4 12 2.5-6H20"/></svg>
+          <span>Activity &amp; Audit</span>
+        </button>
+        <button class="nav-item" data-view="reports">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 3h7l5 5v13a1 1 0 01-1 1H7a1 1 0 01-1-1V4a1 1 0 011-1z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>
+          <span>Incident Reports</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="runtime-pill" id="runtime-pill">
+          <span class="dot dot-ok" id="runtime-dot"></span>
+          <div class="runtime-copy">
+            <strong id="runtime-label">Connecting…</strong>
+            <span id="runtime-sub">Isolation Forest Ready</span>
           </div>
         </div>
+        <div class="sidebar-meta">
+          <span id="sidebar-ml-line">Model F1: —</span>
+          <span id="sidebar-clock">—</span>
+        </div>
+      </div>
+    </aside>
+    <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
 
-        <div class="canvas-wrap" id="canvas-wrap">
-          <canvas id="topology-canvas"></canvas>
-          <div class="node-tooltip hidden" id="node-tooltip"></div>
+    <!-- Main Content Column -->
+    <div class="workspace-main">
+      <!-- Sticky Clean Top Header -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn mobile-only" id="btn-sidebar-open" aria-label="Open navigation">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+          </button>
+          <div class="topbar-titles">
+            <h1 class="topbar-title" id="topbar-title">Overview</h1>
+            <p class="topbar-crumb" id="topbar-crumb">Executive posture across simulated lab, live computers, and shared vault</p>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <div class="status-chip chip-ok" id="global-posture-chip">
+            <span class="chip-dot"></span>
+            <span id="global-posture-text">All Systems Protected</span>
+          </div>
+          <button class="icon-btn theme-toggle-btn" id="btn-theme-toggle" aria-label="Switch color theme" title="Toggle Light / Dark Mode">
+            <svg class="icon-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+            <svg class="icon-moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+          </button>
+          <button class="icon-btn alert-trigger" id="btn-alerts" aria-label="Open notifications" title="Notifications">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>
+            <span class="alert-count hidden" id="alert-count">0</span>
+          </button>
+          <button class="btn btn-primary" id="topbar-cta">Launch Scenario</button>
+        </div>
+      </header>
 
-          <div class="legend-box">
-            <div class="legend-col">
-              <div class="legend-heading">Node Type:</div>
-              <div class="legend-item"><span class="dot dot-managed"></span> Managed</div>
-              <div class="legend-item"><span class="dot dot-unmanaged"></span> Unmanaged</div>
-              <div class="legend-item"><span class="dot dot-cloud"></span> Cloud Provider</div>
-              <div class="legend-item"><span class="dot dot-external"></span> External / Safe</div>
-              <div class="legend-item"><span class="dot dot-compromised"></span> Compromised</div>
-              <div class="legend-item"><span class="dot dot-isolated"></span> Isolated</div>
+      <!-- Scrollable Workspace Body -->
+      <main class="content-area">
+
+        <!-- =======================================================
+             VIEW 1: EXECUTIVE OVERVIEW
+             ======================================================= -->
+        <section class="view active" id="view-overview" data-view="overview">
+          <div class="hero-card">
+            <div class="hero-left">
+              <div class="eyebrow">
+                <span class="eyebrow-pill" id="ov-stage-pill">BASELINE HEALTHY</span>
+                <span class="eyebrow-meta" id="ov-model-meta">Isolation Forest · — ms inference</span>
+              </div>
+              <h2 class="hero-headline" id="ov-headline">Project files and endpoints are operating normally.</h2>
+              <p class="hero-desc" id="ov-desc">Continuous AI anomaly detection watches simulated hub traffic, signed host telemetry, and every repository push inside your Zero-Trust Shared Vault.</p>
+              <div class="hero-actions">
+                <button class="btn btn-primary" id="ov-btn-simulate">Simulate Exfiltration</button>
+                <button class="btn btn-secondary" id="ov-btn-open-lab">Open Threat Lab</button>
+                <button class="btn btn-ghost" id="ov-btn-enroll">Enroll Computer</button>
+                <button class="btn btn-ghost" id="ov-btn-report">View Report</button>
+              </div>
             </div>
-            <div class="legend-col">
-              <div class="legend-heading">Node Class:</div>
-              <div class="legend-item"><span class="sz sz-sm"></span> Address</div>
-              <div class="legend-item"><span class="sz sz-md"></span> Subnet</div>
-              <div class="legend-item"><span class="sz sz-lg"></span> Network / Hub</div>
-            </div>
-            <div class="legend-col legend-hosts">
-              <div class="legend-heading">Host Type:</div>
-              <div class="host-grid">
-                <span>📁 File Hub</span>
-                <span>💻 Workstation</span>
-                <span>🗄️ Database</span>
-                <span>🌐 Router / NAT</span>
-                <span>📡 DNS / Internet</span>
-                <span>☠️ Hacker C2</span>
+            <div class="hero-right">
+              <div class="posture-gauge-wrap">
+                <svg class="posture-ring" viewBox="0 0 140 140" aria-hidden="true">
+                  <circle cx="70" cy="70" r="58" fill="none" stroke="#EAE7E0" stroke-width="10" />
+                  <circle cx="70" cy="70" r="58" fill="none" stroke="#047857" stroke-width="10" stroke-linecap="round"
+                    stroke-dasharray="364.4" stroke-dashoffset="0" transform="rotate(-90 70 70)" id="ov-ring-arc" />
+                </svg>
+                <div class="posture-ring-center">
+                  <span class="posture-num" id="ov-posture-score">100</span>
+                  <span class="posture-unit">Posture</span>
+                </div>
+              </div>
+              <div class="posture-legend">
+                <div><span class="leg-k">Safe nodes</span><strong id="ov-safe-count">—</strong></div>
+                <div><span class="leg-k">Active threats</span><strong id="ov-threat-count">0</strong></div>
+                <div><span class="leg-k">Isolated</span><strong id="ov-iso-count">0</strong></div>
               </div>
             </div>
           </div>
 
-          <div class="filter-bar">
-            <label class="filter-group">
-              <span>Risk:</span>
-              <select id="filter-risk">
-                <option value="0">≥ 0 (All)</option>
-                <option value="45">≥ 45 (Suspicious+)</option>
-                <option value="75">≥ 75 (Critical)</option>
-              </select>
-            </label>
-            <label class="filter-group">
-              <span>Updated:</span>
-              <select id="filter-updated" disabled>
-                <option>Live (1s)</option>
-              </select>
-            </label>
-            <label class="filter-group">
-              <span>Scope:</span>
-              <select id="filter-scope">
-                <option value="all">All Clusters</option>
-                <option value="project-core">Project Hub &amp; 4 Devices</option>
-              </select>
-            </label>
-            <button class="btn-apply" id="btn-apply-filter">Apply</button>
+          <!-- 4 Clean Metric Cards -->
+          <div class="kpi-grid">
+            <article class="kpi-card">
+              <div class="kpi-head">
+                <span class="kpi-label">Simulated Fleet</span>
+                <span class="kpi-tag tag-slate" id="kpi-lab-tag">Healthy</span>
+              </div>
+              <div class="kpi-value" id="kpi-lab-total">—</div>
+              <div class="kpi-sub" id="kpi-lab-sub">Project File Hub + 4 workstations</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-head">
+                <span class="kpi-label">AI Detection Accuracy</span>
+                <span class="kpi-tag tag-ok" id="kpi-ml-tag">F1 —</span>
+              </div>
+              <div class="kpi-value" id="kpi-ml-acc">—</div>
+              <div class="kpi-sub" id="kpi-ml-sub">Validated on labeled vectors</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-head">
+                <span class="kpi-label">Live Enrolled Hosts</span>
+                <span class="kpi-tag tag-slate" id="kpi-fleet-tag">0 online</span>
+              </div>
+              <div class="kpi-value" id="kpi-fleet-total">0</div>
+              <div class="kpi-sub" id="kpi-fleet-sub">HMAC-signed agent telemetry</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-head">
+                <span class="kpi-label">Shared Vault Integrity</span>
+                <span class="kpi-tag tag-ok" id="kpi-vault-tag">Zero-Trust</span>
+              </div>
+              <div class="kpi-value" id="kpi-vault-files">0</div>
+              <div class="kpi-sub" id="kpi-vault-sub">0 repositories · 0 quarantined</div>
+            </article>
           </div>
-        </div>
-      </section>
 
-      <aside class="sidebar" id="sidebar">
-        <div class="panel-card">
-          <div class="panel-header">
-            <h3>Project File Hub (4-Device Cluster)</h3>
-            <span class="mini-tag" id="hub-integrity-tag">HUB SECURE</span>
-          </div>
-          <div class="hub-devices-list" id="hub-devices-list"></div>
-        </div>
-
-        <div class="panel-card">
-          <div class="panel-header">
-            <h3>AI Threat Inspector</h3>
-            <span class="mini-tag" id="model-metrics-tag">Isolation Forest</span>
-          </div>
-          <div id="node-inspector" class="inspector-body"></div>
-          <div id="playbook-container" class="playbook-box hidden"></div>
-        </div>
-
-        <div class="panel-card">
-          <div class="panel-header">
-            <h3>Project Hub File Transfer Log</h3>
-            <span class="mini-tag">Firewall Audit</span>
-          </div>
-          <div class="transfer-log" id="transfer-log"></div>
-        </div>
-
-        <div class="panel-card">
-          <div class="panel-header">
-            <h3>Live Traffic &amp; File Demand</h3>
-            <span class="mini-tag">Real-Time</span>
-          </div>
-          <canvas id="telemetry-chart" height="120"></canvas>
-        </div>
-
-        <div class="panel-card feed-card">
-          <div class="panel-header">
-            <h3>Live Threat &amp; Defense Feed</h3>
-            <span class="mini-tag" id="event-count-tag">0 events</span>
-          </div>
-          <div class="event-feed" id="event-feed"></div>
-        </div>
-      </aside>
-    </main>
-  </div>
-
-  <!-- ==================== SECTION 2: REAL DEVICES & PROJECT HUB ==================== -->
-  <div id="section-real" class="section-view hidden">
-    <section class="action-bar">
-      <div class="scenario-banner">
-        <div class="view-tabs">
-          <button class="tab-btn active" id="subtab-real-agents">🖥️ Live Agents &amp; Mesh</button>
-          <button class="tab-btn" id="subtab-real-hub">📦 Project Hub <span class="mode-badge mode-badge-real" id="badge-hub-count">1 Files</span></button>
-        </div>
-        <span class="stage-pill" id="real-conn-pill">CENTRAL AGENT SERVER: CHECKING...</span>
-        <span class="stage-desc" id="real-conn-desc">Enroll authorized computers, deploy the lightweight agent, and share project files securely.</span>
-      </div>
-
-      <div class="action-buttons">
-        <label class="server-url-box" title="Central Python server URL receiving signed agent telemetry">
-          <span>Server:</span>
-          <input type="text" id="real-server-url" value="" placeholder="http://127.0.0.1:8050" />
-        </label>
-        <label class="toggle-wrap" title="Automatically issue ISOLATE directive when AI flags a real computer">
-          <input type="checkbox" id="toggle-real-autodefend" checked />
-          <span class="toggle-slider"></span>
-          <span class="toggle-text">Autonomous Defense</span>
-        </label>
-        <button class="btn btn-report" id="btn-open-enroll">+ Authorize New Computer</button>
-        <a class="btn btn-secondary" id="btn-download-agent" href="/api/real/download-agent" download="doomsday_agent.py">⬇ Download Agent (.py)</a>
-      </div>
-    </section>
-
-    <div id="real-subview-agents" class="subview-container">
-      <!-- 6-Step Real Agent Pipeline Strip -->
-      <div class="pipeline-strip" id="real-pipeline-strip">
-        <div class="pipe-step" id="pipe-1"><span>1</span> Install Agent on Authorized PC</div>
-        <div class="pipe-step" id="pipe-2"><span>2</span> Collect Host Security Data</div>
-        <div class="pipe-step" id="pipe-3"><span>3</span> Signed HMAC Send to Server</div>
-        <div class="pipe-step" id="pipe-4"><span>4</span> Isolation Forest AI Analysis</div>
-        <div class="pipe-step" id="pipe-5"><span>5</span> Flag Suspicious Devices</div>
-        <div class="pipe-step" id="pipe-6"><span>6</span> Autonomous Defense Action</div>
-      </div>
-
-      <main class="real-workspace">
-        <!-- Left: Live Real Topology + Authorized Computers Table -->
-        <section class="real-main-col">
-          <div class="panel-card real-map-card">
-            <div class="panel-header">
-              <h3>Live Real-Host Mesh &amp; Central Server</h3>
-              <span class="mini-tag" id="real-mesh-tag">0 Connected</span>
+          <!-- Clean Interactive Hub Architecture Preview + Quick Controls -->
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h3 class="card-title">Project File Hub — Live Architecture Flow</h3>
+                <p class="card-sub">Click any workstation or hub card to inspect live traffic metrics and AI attribution.</p>
+              </div>
+              <div class="card-head-actions">
+                <button class="btn btn-sm btn-secondary" id="ov-arch-isolate" disabled>Isolate Target</button>
+                <button class="btn btn-sm btn-ok" id="ov-arch-resolve" disabled>Auto-Heal</button>
+                <button class="btn btn-sm btn-ghost" id="ov-arch-expand">Full Lab →</button>
+              </div>
             </div>
-            <div class="real-canvas-wrap" id="real-canvas-wrap">
-              <canvas id="real-topology-canvas"></canvas>
+            <div class="arch-stage arch-stage-compact" id="ov-arch-mount"></div>
+            <div class="card-foot-bar">
+              <div class="legend-row">
+                <span class="legend-item"><i class="sw sw-ok"></i>Trusted Link</span>
+                <span class="legend-item"><i class="sw sw-warn"></i>Suspicious</span>
+                <span class="legend-item"><i class="sw sw-crit"></i>Active Attack</span>
+                <span class="legend-item"><i class="sw sw-iso"></i>Quarantined / Blocked</span>
+              </div>
+              <div class="card-foot-right">
+                <span class="mono-sm" id="ov-hub-throughput">Throughput: — MB/s</span>
+              </div>
             </div>
           </div>
 
-          <div class="panel-card real-table-card">
-            <div class="panel-header">
-              <h3>Authorized Computers &amp; Live Agent Telemetry</h3>
-              <span class="mini-tag">Signed HMAC-SHA256</span>
+          <!-- Two-Column Bottom Split -->
+          <div class="split-2">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h3 class="card-title">Recent Security Activity</h3>
+                  <p class="card-sub">Latest autonomous detections, isolations, and vault events</p>
+                </div>
+                <button class="btn btn-sm btn-ghost" id="ov-btn-all-activity">View all →</button>
+              </div>
+              <div class="feed-list" id="ov-activity-list"></div>
             </div>
-            <div class="real-table-wrap">
-              <table class="real-table">
-                <thead>
-                  <tr>
-                    <th>Device / Role</th>
-                    <th>Host &amp; IP</th>
-                    <th>CPU / RAM</th>
-                    <th>Out MB/s · Ext</th>
-                    <th>AI Risk</th>
-                    <th>Status</th>
-                    <th>Enforcement</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
-                <tbody id="real-devices-tbody"></tbody>
-              </table>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h3 class="card-title">Connected Fleet &amp; Vault Snapshot</h3>
+                  <p class="card-sub">Real authorized machines and versioned shared repositories</p>
+                </div>
+                <button class="btn btn-sm btn-ghost" id="ov-btn-open-vault">Open Vault →</button>
+              </div>
+              <div class="snapshot-block" id="ov-snapshot-block"></div>
             </div>
           </div>
         </section>
 
-        <!-- Right Sidebar: Enrollment Wizard + Real AI Inspector + Audit Feed -->
-        <aside class="sidebar">
-          <div class="panel-card" id="real-enroll-card">
-            <div class="panel-header">
-              <h3>Authorize &amp; Install Agent</h3>
-              <span class="mini-tag">Step 1</span>
+        <!-- =======================================================
+             VIEW 2: THREAT LAB (SIMULATION & AI DIAGNOSTICS)
+             ======================================================= -->
+        <section class="view" id="view-lab" data-view="lab">
+          <!-- Scenario Control Strip -->
+          <div class="card control-strip">
+            <div class="control-group">
+              <label class="field-label-inline" for="lab-scenario-select">Scenario</label>
+              <select class="select" id="lab-scenario-select">
+                <option value="exfiltration">File Exfiltration (Device 4 → Hub)</option>
+                <option value="worm">Lateral Worm Spread (Device 4 → Peers)</option>
+                <option value="bruteforce">Brute-Force / Credential Stuffing</option>
+                <option value="ddos">DDoS Flood (Core Hubs)</option>
+              </select>
+              <button class="btn btn-danger" id="btn-lab-attack">Trigger Attack</button>
+              <button class="btn btn-secondary" id="btn-lab-random">Random Threat</button>
+              <button class="btn btn-secondary" id="btn-lab-demo">Guided Demo</button>
             </div>
-            <form id="enroll-form" class="enroll-form">
-              <div class="enroll-fields">
-                <input type="text" id="enroll-name" placeholder="Computer Name (e.g. Lab-PC-01)" required />
-                <select id="enroll-role">
-                  <option value="Workstation">Workstation</option>
-                  <option value="Project File Server">Project File Server</option>
-                  <option value="Developer Laptop">Developer Laptop</option>
-                  <option value="Build Runner">Build Runner</option>
+            <div class="control-group">
+              <label class="toggle-pill" title="Automatically isolate compromised endpoints">
+                <input type="checkbox" id="toggle-auto-isolate" checked />
+                <span class="toggle-track"></span>
+                <span>Auto-Isolate AI</span>
+              </label>
+              <button class="btn btn-ghost btn-sm" id="btn-lab-reset">Reset Baseline</button>
+            </div>
+          </div>
+
+          <!-- Status Banner (Only shown clearly when threat/isolated/resolved) -->
+          <div class="banner banner-ok" id="lab-status-banner">
+            <div class="banner-body">
+              <strong id="lab-banner-title">Baseline Healthy</strong>
+              <span id="lab-banner-text">All 133 nodes and the Project File Hub are operating within normal Isolation Forest thresholds.</span>
+            </div>
+            <div class="banner-actions">
+              <button class="btn btn-sm btn-secondary" id="lab-banner-isolate">Isolate Node</button>
+              <button class="btn btn-sm btn-ok" id="lab-banner-resolve">Run Auto-Heal</button>
+              <button class="btn btn-sm btn-ghost" id="lab-banner-report">Incident Report</button>
+            </div>
+          </div>
+
+          <!-- Main Lab Grid: Canvas Stage + AI Diagnostics Sidebar -->
+          <div class="lab-layout">
+            <div class="card lab-stage-card">
+              <div class="card-head">
+                <div class="segmented" role="tablist" aria-label="Topology visualization lens">
+                  <button class="seg-btn active" data-lens="arch" id="lens-btn-arch">Architecture Flow</button>
+                  <button class="seg-btn" data-lens="matrix" id="lens-btn-matrix">133-Node Cluster Matrix</button>
+                </div>
+                <div class="stage-tools" id="matrix-tools" hidden>
+                  <input type="search" class="input input-sm" id="matrix-search" placeholder="Search node or IP…" />
+                  <select class="select select-sm" id="matrix-risk-filter">
+                    <option value="all">All Risk</option>
+                    <option value="warn">Risk ≥ 40</option>
+                    <option value="crit">Risk ≥ 70</option>
+                    <option value="iso">Isolated</option>
+                  </select>
+                  <button class="btn btn-sm btn-ghost" id="btn-matrix-reset-view">Fit</button>
+                </div>
+              </div>
+
+              <!-- Lens A: Crisp Editorial SVG Architecture Diagram -->
+              <div class="arch-stage" id="lab-arch-mount"></div>
+
+              <!-- Lens B: Redesigned Light-Mode Cluster Matrix Canvas (133 nodes) -->
+              <div class="matrix-stage hidden" id="lab-matrix-wrap">
+                <canvas id="cluster-canvas"></canvas>
+                <div class="matrix-tooltip hidden" id="matrix-tooltip"></div>
+                <div class="matrix-hint">Drag to pan · Scroll to zoom · Click any node to inspect</div>
+              </div>
+
+              <div class="card-foot-bar">
+                <div class="legend-row">
+                  <span class="legend-item"><i class="sw sw-ok"></i>Safe</span>
+                  <span class="legend-item"><i class="sw sw-warn"></i>Suspicious</span>
+                  <span class="legend-item"><i class="sw sw-crit"></i>Compromised</span>
+                  <span class="legend-item"><i class="sw sw-iso"></i>Isolated</span>
+                  <span class="legend-item"><i class="sw sw-slate"></i>Hub / Infra</span>
+                </div>
+                <div class="card-foot-right">
+                  <span class="mono-sm" id="lab-counts-line">—</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right AI Diagnostics Inspector -->
+            <aside class="card inspector-card" aria-label="AI Diagnostics Inspector">
+              <div class="inspector-head">
+                <div>
+                  <span class="eyebrow-tiny">AI Node Diagnostics</span>
+                  <h3 class="inspector-title" id="insp-name">Device 4 (WS-04)</h3>
+                  <p class="inspector-sub mono-sm" id="insp-meta">10.24.50.14 · Workstation</p>
+                </div>
+                <div class="risk-badge risk-ok" id="insp-risk-badge">
+                  <strong id="insp-risk-num">14</strong>
+                  <span>/100</span>
+                </div>
+              </div>
+
+              <div class="insp-metrics-grid">
+                <div class="mini-stat"><span>File Demand</span><strong id="insp-req">—</strong></div>
+                <div class="mini-stat"><span>Outbound</span><strong id="insp-out">—</strong></div>
+                <div class="mini-stat"><span>Failed Logins</span><strong id="insp-fail">—</strong></div>
+                <div class="mini-stat"><span>Ext. Sockets</span><strong id="insp-ext">—</strong></div>
+              </div>
+
+              <div class="divider"></div>
+
+              <div class="insp-section">
+                <div class="insp-section-head">
+                  <h4>Feature Attribution</h4>
+                  <span class="mono-sm" id="insp-status-text">SAFE</span>
+                </div>
+                <div class="contrib-list" id="insp-contribs"></div>
+              </div>
+
+              <div class="insp-section">
+                <h4>AI Reasoning</h4>
+                <ul class="reason-list" id="insp-reasons"></ul>
+              </div>
+
+              <div class="insp-actions">
+                <button class="btn btn-secondary btn-block" id="insp-btn-isolate">Isolate Node</button>
+                <button class="btn btn-ok btn-block" id="insp-btn-resolve">Auto-Heal &amp; Restore</button>
+                <button class="btn btn-ghost btn-block btn-sm" id="insp-btn-report">Open Containment Report</button>
+              </div>
+            </aside>
+          </div>
+
+          <!-- Lower Lab Row: Telemetry Chart + Model Validation + File Transfer Audit -->
+          <div class="split-2 lab-lower-grid">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h3 class="card-title">Live Traffic &amp; Risk Telemetry</h3>
+                  <p class="card-sub">Outbound throughput (MB/s), peak AI risk score, and model validation metrics</p>
+                </div>
+                <span class="kpi-tag tag-ok" id="lab-ml-pill">F1 —</span>
+              </div>
+              <div class="chart-box">
+                <canvas id="telemetry-canvas"></canvas>
+              </div>
+              <div class="ml-metrics-strip">
+                <div><span>Accuracy</span><strong id="ml-acc">—</strong></div>
+                <div><span>Precision</span><strong id="ml-prec">—</strong></div>
+                <div><span>Recall</span><strong id="ml-rec">—</strong></div>
+                <div><span>F1 Score</span><strong id="ml-f1">—</strong></div>
+                <div><span>Samples</span><strong id="ml-samples">—</strong></div>
+                <div><span>Latency</span><strong id="ml-lat">—</strong></div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h3 class="card-title">Project File Hub — Transfer Log</h3>
+                  <p class="card-sub">Authorized team syncs vs blocked exfiltration requests</p>
+                </div>
+                <span class="mono-sm" id="lab-files-protected">0 protected</span>
+              </div>
+              <div class="table-wrap table-scroll-sm">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Time</th>
+                      <th>Device</th>
+                      <th>File</th>
+                      <th>Action</th>
+                      <th>Outcome</th>
+                    </tr>
+                  </thead>
+                  <tbody id="lab-transfers-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- =======================================================
+             VIEW 3: LIVE FLEET (REAL AUTHORIZED DEVICES)
+             ======================================================= -->
+        <section class="view" id="view-fleet" data-view="fleet">
+          <!-- 6-Step Pipeline Strip -->
+          <div class="card pipeline-card">
+            <div class="card-head">
+              <div>
+                <h3 class="card-title">Autonomous Agent Pipeline</h3>
+                <p class="card-sub">How real authorized computers connect, report telemetry, and enforce containment</p>
+              </div>
+              <div class="card-head-actions">
+                <label class="toggle-pill">
+                  <input type="checkbox" id="toggle-auto-defend" checked />
+                  <span class="toggle-track"></span>
+                  <span>Auto-Defend</span>
+                </label>
+                <a class="btn btn-sm btn-secondary" id="btn-download-agent" href="/api/real/download-agent" download="doomsday_agent.py">Download Agent</a>
+                <button class="btn btn-sm btn-primary" id="btn-open-enroll">+ Enroll Computer</button>
+              </div>
+            </div>
+            <div class="stepper-6">
+              <div class="step-item"><span class="step-num">1</span><div><strong>Enroll</strong><small>Issue token &amp; HMAC key</small></div></div>
+              <div class="step-item"><span class="step-num">2</span><div><strong>Collect</strong><small>CPU, I/O, sockets &amp; auth</small></div></div>
+              <div class="step-item"><span class="step-num">3</span><div><strong>Sign &amp; Send</strong><small>HMAC-SHA256 telemetry</small></div></div>
+              <div class="step-item"><span class="step-num">4</span><div><strong>AI Score</strong><small>Isolation Forest risk</small></div></div>
+              <div class="step-item"><span class="step-num">5</span><div><strong>Alert</strong><small>Live feed &amp; risk badges</small></div></div>
+              <div class="step-item"><span class="step-num">6</span><div><strong>Contain</strong><small>Signed ISOLATE / firewall</small></div></div>
+            </div>
+          </div>
+
+          <!-- Central Server Override (useful for Vercel static -> Render/Cloudflare) -->
+          <div class="card compact-bar">
+            <div class="compact-bar-left">
+              <label class="field-label-inline" for="fleet-server-url">Central Server URL</label>
+              <input type="url" class="input input-sm input-wide" id="fleet-server-url" placeholder="Same origin (or https://your-server.onrender.com)" />
+              <button class="btn btn-sm btn-secondary" id="btn-apply-server-url">Apply</button>
+            </div>
+            <div class="compact-bar-right mono-sm" id="fleet-server-status">Connected to current origin</div>
+          </div>
+
+          <!-- Fleet KPI Row -->
+          <div class="kpi-grid">
+            <article class="kpi-card">
+              <div class="kpi-head"><span class="kpi-label">Enrolled</span></div>
+              <div class="kpi-value" id="fl-enrolled">0</div>
+              <div class="kpi-sub">Authorized endpoints</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-head"><span class="kpi-label">Online Now</span></div>
+              <div class="kpi-value" id="fl-online">0</div>
+              <div class="kpi-sub">Heartbeat ≤ 15s</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-head"><span class="kpi-label">Flagged</span></div>
+              <div class="kpi-value" id="fl-flagged">0</div>
+              <div class="kpi-sub">Suspicious or compromised</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-head"><span class="kpi-label">Quarantined</span></div>
+              <div class="kpi-value" id="fl-isolated">0</div>
+              <div class="kpi-sub">Enforced containment</div>
+            </article>
+          </div>
+
+          <!-- Fleet Table -->
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h3 class="card-title">Authorized Computers</h3>
+                <p class="card-sub">Select a row to inspect telemetry, remote sockets, and AI feature contributions.</p>
+              </div>
+              <span class="mono-sm" id="fleet-ml-summary">Host Model —</span>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Device</th>
+                    <th>State</th>
+                    <th>Network / OS</th>
+                    <th>CPU / RAM</th>
+                    <th>Outbound</th>
+                    <th>Risk</th>
+                    <th>Enforcement</th>
+                    <th class="ta-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="fleet-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Fleet Events -->
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h3 class="card-title">Agent Telemetry &amp; Defense Events</h3>
+                <p class="card-sub">Signed enrollments, anomalies, and firewall execution ACKs</p>
+              </div>
+            </div>
+            <div class="feed-list" id="fleet-events-list"></div>
+          </div>
+        </section>
+
+        <!-- =======================================================
+             VIEW 4: SHARED VAULT (ZERO-TRUST GITHUB-STYLE WORKSPACE)
+             ======================================================= -->
+        <section class="view" id="view-vault" data-view="vault">
+          <!-- Device Clearance Bar -->
+          <div class="card clearance-card" id="vault-clearance-card">
+            <div class="clearance-left">
+              <div class="clearance-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
+              </div>
+              <div>
+                <strong id="vault-clearance-title">Device Clearance Required for Push &amp; Pull</strong>
+                <p class="card-sub" id="vault-clearance-sub">Enter an enrolled Device ID and Bearer Token to unlock uploads, downloads, and rollbacks.</p>
+              </div>
+            </div>
+            <form class="clearance-form" id="form-clearance">
+              <input type="text" class="input input-sm" id="vault-cred-id" placeholder="Device ID (e.g. real-dev-1)" autocomplete="off" />
+              <input type="password" class="input input-sm" id="vault-cred-token" placeholder="dd_tok_..." autocomplete="off" />
+              <button type="submit" class="btn btn-sm btn-primary" id="btn-verify-clearance">Verify Access</button>
+            </form>
+          </div>
+
+          <div class="vault-layout">
+            <!-- Left Repositories List -->
+            <aside class="card vault-repos-card">
+              <div class="card-head compact">
+                <h3 class="card-title">Repositories</h3>
+                <button class="btn btn-sm btn-secondary" id="btn-new-repo">+ New</button>
+              </div>
+              <div class="repo-list" id="vault-repo-list"></div>
+              <div class="divider"></div>
+              <div class="vault-quick-box">
+                <span class="eyebrow-tiny">Zero-Trust Gate Test</span>
+                <p class="muted-sm">Simulate an abnormal bulk-archive pull request against the active repository to verify AI blocking.</p>
+                <button class="btn btn-sm btn-secondary btn-block" id="btn-vault-bulk-test">Test Bulk-Pull Anomaly</button>
+              </div>
+            </aside>
+
+            <!-- Right Repo Workspace -->
+            <div class="card vault-main-card">
+              <div class="card-head">
+                <div>
+                  <h3 class="card-title" id="vault-repo-title">Select a repository</h3>
+                  <p class="card-sub" id="vault-repo-desc">Versioned, malware-scanned team project storage</p>
+                </div>
+                <div class="card-head-actions">
+                  <button class="btn btn-sm btn-ghost" id="btn-vault-report">Vault Report</button>
+                  <button class="btn btn-sm btn-primary" id="btn-open-push">Push File</button>
+                </div>
+              </div>
+
+              <div class="subtabs">
+                <button class="subtab active" data-vtab="files">Files <span class="subtab-count" id="vtab-count-files">0</span></button>
+                <button class="subtab" data-vtab="quarantine">Quarantine Locker <span class="subtab-count" id="vtab-count-quarantine">0</span></button>
+                <button class="subtab" data-vtab="audit">Audit Log <span class="subtab-count" id="vtab-count-audit">0</span></button>
+              </div>
+
+              <div class="vtab-panel active" id="vtab-files">
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>File</th>
+                        <th>Version</th>
+                        <th>Size</th>
+                        <th>SHA-256</th>
+                        <th>Uploaded By</th>
+                        <th>Scan</th>
+                        <th class="ta-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody id="vault-files-tbody"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div class="vtab-panel" id="vtab-quarantine">
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Time</th>
+                        <th>Repository</th>
+                        <th>Filename</th>
+                        <th>Device</th>
+                        <th>Reason</th>
+                      </tr>
+                    </thead>
+                    <tbody id="vault-quarantine-tbody"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div class="vtab-panel" id="vtab-audit">
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Time</th>
+                        <th>Device</th>
+                        <th>Repo / File</th>
+                        <th>Action</th>
+                        <th>Outcome</th>
+                      </tr>
+                    </thead>
+                    <tbody id="vault-audit-tbody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- =======================================================
+             VIEW 5: UNIFIED ACTIVITY & AUDIT
+             ======================================================= -->
+        <section class="view" id="view-activity" data-view="activity">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h3 class="card-title">Unified Activity &amp; Audit Timeline</h3>
+                <p class="card-sub">Searchable stream across Threat Lab, Live Fleet, Project Hub Transfers, and Shared Vault</p>
+              </div>
+              <div class="card-head-actions">
+                <input type="search" class="input input-sm" id="activity-search" placeholder="Filter events…" />
+                <select class="select select-sm" id="activity-source-filter">
+                  <option value="all">All Sources</option>
+                  <option value="lab">Threat Lab</option>
+                  <option value="transfer">Hub Transfers</option>
+                  <option value="fleet">Live Fleet</option>
+                  <option value="vault">Shared Vault</option>
+                </select>
+                <select class="select select-sm" id="activity-sev-filter">
+                  <option value="all">All Severity</option>
+                  <option value="critical">Critical</option>
+                  <option value="warning">Warning</option>
+                  <option value="success">Success</option>
+                  <option value="info">Info</option>
                 </select>
               </div>
-              <label class="enroll-check">
-                <input type="checkbox" id="enroll-auto-iso" checked />
-                <span>Enable Autonomous AI Isolation for this host</span>
-              </label>
-              <button type="submit" class="btn btn-resolve" style="width:100%;">🔑 Generate Token &amp; Install Command</button>
-            </form>
-
-            <div id="enroll-output" class="enroll-output hidden">
-              <div class="enroll-out-title">Run on your authorized computer:</div>
-              <pre class="cmd-box" id="enroll-cmd-normal"></pre>
-              <div class="cmd-actions">
-                <button type="button" class="btn btn-secondary" id="btn-copy-cmd">📋 Copy Command</button>
-                <button type="button" class="btn btn-attack" id="btn-copy-test-cmd" title="Copy command with --test-anomaly flag to verify end-to-end AI quarantine">⚡ Anomaly Test Cmd</button>
-                <button type="button" class="btn btn-report" id="btn-use-in-hub" title="Load this Device ID &amp; Token into the Project Hub session">📦 Use in Hub</button>
-              </div>
-              <div class="enroll-hint">
-                Add <code>--enforce-firewall</code> (with admin/root) to apply real OS firewall blocks, or run in default Safe Quarantine mode.
-              </div>
             </div>
-          </div>
-
-          <div class="panel-card">
-            <div class="panel-header">
-              <h3>Real Host AI Inspector</h3>
-              <span class="mini-tag" id="real-insp-tag">Select Host</span>
-            </div>
-            <div id="real-inspector" class="inspector-body">
-              <div style="color:#94a3b8;font-size:12px;">Enroll and connect an authorized computer to inspect live CPU, sockets, AI risk breakdown, and trigger defense actions.</div>
-            </div>
-          </div>
-
-          <div class="panel-card">
-            <div class="panel-header">
-              <h3>Real Host Telemetry Trend</h3>
-              <span class="mini-tag">Live Agent</span>
-            </div>
-            <canvas id="real-telemetry-chart" height="110"></canvas>
-          </div>
-
-          <div class="panel-card feed-card">
-            <div class="panel-header">
-              <h3>Real Devices Audit &amp; Defense Log</h3>
-              <span class="mini-tag" id="real-event-count">0 events</span>
-            </div>
-            <div class="event-feed" id="real-event-feed"></div>
-          </div>
-        </aside>
-      </main>
-    </div>
-
-    <!-- Sub-view 2 inside Real Devices: ZERO-TRUST PROJECT HUB (GITHUB VAULT) -->
-    <div id="section-hub" class="subview-container hidden">
-      <section class="action-bar hub-sub-bar">
-        <div class="scenario-banner">
-          <span class="stage-pill" id="hub-gate-pill">ZERO-TRUST GATE: VERIFY DEVICE</span>
-          <span class="stage-desc" id="hub-gate-desc">Connect with your Device ID &amp; Agent Token while doomsday_agent.py is running to push or pull project files.</span>
-        </div>
-
-        <div class="action-buttons">
-          <div class="hub-auth-bar">
-            <input type="text" id="hub-device-id" placeholder="Device ID (e.g. real-dev-1)" />
-            <input type="password" id="hub-device-token" placeholder="Agent Token (dd_tok_...)" />
-            <button class="btn btn-resolve" id="btn-hub-verify">🔐 Verify Clearance</button>
-          </div>
-          <button class="btn btn-attack" id="btn-hub-test-bulk" title="Simulate abnormal bulk file download from this device to test Hub lockdown">⚡ Test Bulk Pull</button>
-          <button class="btn btn-report" id="btn-hub-report">📋 Hub Security Report</button>
-        </div>
-      </section>
-
-      <main class="real-workspace">
-        <section class="real-main-col">
-          <div class="panel-card">
-            <div class="panel-header">
-              <h3>Project Repositories &amp; File Push (GitHub Vault)</h3>
-              <span class="mini-tag" id="hub-repo-tag">project-alpha</span>
-            </div>
-
-            <div class="hub-repo-toolbar">
-              <div class="hub-repo-select-wrap">
-                <label for="hub-repo-select">Repository:</label>
-                <select id="hub-repo-select"></select>
-              </div>
-              <form id="hub-create-repo-form" class="hub-new-repo">
-                <input type="text" id="hub-new-repo-name" placeholder="new-project-repo" required />
-                <button type="submit" class="btn btn-secondary btn-sm">+ Create Repo</button>
-              </form>
-            </div>
-
-            <form id="hub-push-form" class="hub-push-box">
-              <div class="hub-push-grid">
-                <div class="hub-file-picker">
-                  <label class="hub-label">Choose file from computer</label>
-                  <input type="file" id="hub-file-input" />
-                </div>
-                <div>
-                  <label class="hub-label">Or push quick text/code file</label>
-                  <input type="text" id="hub-quick-filename" placeholder="optional filename (e.g. notes.md)" />
-                </div>
-              </div>
-              <textarea id="hub-quick-content" rows="2" placeholder="Optional quick file text/code content (leave empty when uploading a file above)..."></textarea>
-              <div class="hub-commit-row">
-                <input type="text" id="hub-commit-msg" placeholder="Commit message (e.g. feat: add shared module)" required />
-                <button type="submit" class="btn btn-resolve">⬆ Push &amp; Scan File</button>
-              </div>
-            </form>
-            <div id="hub-action-feedback" class="hub-feedback hidden"></div>
-          </div>
-
-          <div class="panel-card real-table-card">
-            <div class="panel-header">
-              <h3>Shared Project Files (Protected Container)</h3>
-              <span class="mini-tag">SHA-256 Verified</span>
-            </div>
-            <div class="real-table-wrap">
-              <table class="real-table">
+            <div class="table-wrap">
+              <table class="data-table">
                 <thead>
                   <tr>
-                    <th>File</th>
-                    <th>Ver</th>
-                    <th>Size</th>
-                    <th>SHA-256</th>
-                    <th>Author Device</th>
-                    <th>Commit</th>
-                    <th>Actions</th>
+                    <th>Time</th>
+                    <th>Source</th>
+                    <th>Actor / Node</th>
+                    <th>Severity</th>
+                    <th>Message</th>
                   </tr>
                 </thead>
-                <tbody id="hub-files-tbody"></tbody>
+                <tbody id="activity-tbody"></tbody>
               </table>
             </div>
-            <div id="hub-versions-drawer" class="hub-versions hidden"></div>
           </div>
         </section>
 
-        <aside class="sidebar">
-          <div class="panel-card">
-            <div class="panel-header">
-              <h3>Zero-Trust Device Gate</h3>
-              <span class="mini-tag" id="hub-cleared-tag">0 Cleared</span>
+        <!-- =======================================================
+             VIEW 6: INCIDENT REPORTS (PRINTABLE / EXPORTABLE)
+             ======================================================= -->
+        <section class="view" id="view-reports" data-view="reports">
+          <div class="card report-toolbar no-print">
+            <div class="segmented">
+              <button class="seg-btn active" data-report-mode="sim" id="rep-tab-sim">Containment Report (Lab)</button>
+              <button class="seg-btn" data-report-mode="vault" id="rep-tab-vault">Zero-Trust Vault Report</button>
             </div>
-            <div id="hub-device-gate-list" class="hub-devices-list"></div>
+            <div class="card-head-actions">
+              <button class="btn btn-sm btn-secondary" id="btn-export-report-json">Export JSON</button>
+              <button class="btn btn-sm btn-primary" id="btn-print-report">Print / Save PDF</button>
+            </div>
           </div>
+          <article class="card report-sheet" id="report-sheet-mount"></article>
+        </section>
 
-          <div class="panel-card">
-            <div class="panel-header">
-              <h3>Quarantined Uploads Shield</h3>
-              <span class="mini-tag danger" id="hub-q-tag">0 Blocked</span>
-            </div>
-            <div id="hub-quarantine-list" class="transfer-log"></div>
-          </div>
-
-          <div class="panel-card feed-card">
-            <div class="panel-header">
-              <h3>Project Hub Access &amp; Gate Log</h3>
-              <span class="mini-tag" id="hub-event-count">0 events</span>
-            </div>
-            <div id="hub-event-feed" class="event-feed"></div>
-          </div>
-        </aside>
       </main>
     </div>
   </div>
 
-  <!-- Pop-up Toast Notification Container -->
-  <div class="toast-container" id="toast-container" aria-live="assertive"></div>
+  <!-- Discreet Corner Toasts (max 2 compact cards) -->
+  <div class="toast-root" id="toast-root" aria-live="polite"></div>
 
-  <!-- Security Containment Report Modal -->
-  <div class="modal-backdrop hidden" id="report-modal">
-    <div class="modal-card">
-      <div class="modal-header">
-        <div>
-          <h2>Project Doomsday — Security Containment Report</h2>
-          <p class="modal-sub" id="report-timestamp">Generated just now</p>
-        </div>
-        <button class="modal-close" id="btn-close-report" aria-label="Close report">✕</button>
+  <!-- Alerts Slide-Over Drawer -->
+  <div class="drawer-backdrop hidden" id="alerts-backdrop"></div>
+  <aside class="drawer hidden" id="alerts-drawer" aria-label="Notifications">
+    <div class="drawer-head">
+      <div>
+        <h3>Notifications</h3>
+        <p class="card-sub">Threat detections, isolations, and resolutions</p>
       </div>
-      <div class="modal-body" id="report-body"></div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary" id="modal-btn-export-json">⬇ Export JSON</button>
-        <button class="btn btn-report" id="modal-btn-print">🖨 Print / Save PDF</button>
-        <button class="btn btn-resolve" id="modal-btn-resolve">✅ Resolve Issue</button>
-        <button class="btn btn-ghost" id="modal-btn-close">Close</button>
+      <div class="drawer-head-actions">
+        <button class="btn btn-sm btn-ghost" id="btn-alerts-clear">Mark read</button>
+        <button class="icon-btn" id="btn-alerts-close" aria-label="Close notifications">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="drawer-body" id="alerts-list"></div>
+  </aside>
+
+  <!-- Live Fleet Device Inspector Drawer -->
+  <div class="drawer-backdrop hidden" id="device-backdrop"></div>
+  <aside class="drawer hidden" id="device-drawer" aria-label="Device Details">
+    <div class="drawer-head">
+      <div>
+        <span class="eyebrow-tiny">Real Endpoint</span>
+        <h3 id="dev-drawer-name">Device</h3>
+        <p class="card-sub mono-sm" id="dev-drawer-meta">—</p>
+      </div>
+      <button class="icon-btn" id="btn-device-close" aria-label="Close device details">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="drawer-body" id="device-drawer-body"></div>
+  </aside>
+
+  <!-- Modal: Enroll Computer -->
+  <div class="modal-backdrop hidden" id="modal-enroll">
+    <div class="modal">
+      <div class="modal-head">
+        <div>
+          <h3>Enroll Authorized Computer</h3>
+          <p class="card-sub">Generate credentials for the lightweight Python monitoring agent</p>
+        </div>
+        <button class="icon-btn" data-close-modal="modal-enroll" aria-label="Close">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <form id="form-enroll" class="stack-form">
+          <div class="form-row-2">
+            <div class="field">
+              <label for="enroll-name">Display Name</label>
+              <input class="input" id="enroll-name" type="text" placeholder="e.g. Design-Laptop-02" required />
+            </div>
+            <div class="field">
+              <label for="enroll-role">Role</label>
+              <select class="select" id="enroll-role">
+                <option value="Workstation">Workstation</option>
+                <option value="Developer Laptop">Developer Laptop</option>
+                <option value="Project File Server">Project File Server</option>
+                <option value="Build Runner">Build Runner</option>
+              </select>
+            </div>
+          </div>
+          <label class="checkbox-row">
+            <input type="checkbox" id="enroll-auto-iso" checked />
+            <span>Enable autonomous quarantine when Isolation Forest flags critical risk</span>
+          </label>
+          <button type="submit" class="btn btn-primary">Generate Credentials</button>
+        </form>
+
+        <div class="enroll-result hidden" id="enroll-result">
+          <div class="divider"></div>
+          <div class="alert-inline">
+            Save these credentials now. The signing secret is shown only once.
+          </div>
+          <div class="cred-grid">
+            <div class="cred-box"><span>Device ID</span><code id="cred-device-id">—</code></div>
+            <div class="cred-box"><span>Bearer Token</span><code id="cred-token">—</code></div>
+          </div>
+          <div class="cmd-block">
+            <div class="cmd-head"><span>1. Standard Agent Run</span><button class="btn btn-xs btn-ghost" data-copy-target="cmd-std">Copy</button></div>
+            <pre id="cmd-std"></pre>
+          </div>
+          <div class="cmd-block">
+            <div class="cmd-head"><span>2. Test Authorized Anomaly</span><button class="btn btn-xs btn-ghost" data-copy-target="cmd-test">Copy</button></div>
+            <pre id="cmd-test"></pre>
+          </div>
+          <div class="cmd-block">
+            <div class="cmd-head"><span>3. Enforce OS Firewall (Admin/Root)</span><button class="btn btn-xs btn-ghost" data-copy-target="cmd-fw">Copy</button></div>
+            <pre id="cmd-fw"></pre>
+          </div>
+        </div>
       </div>
     </div>
   </div>
 
-  <script src="/sim_client.js"></script>
-  <script src="/app.js"></script>
+  <!-- Modal: Create Repo -->
+  <div class="modal-backdrop hidden" id="modal-repo">
+    <div class="modal modal-sm">
+      <div class="modal-head">
+        <div>
+          <h3>Create Shared Repository</h3>
+          <p class="card-sub">Protected by Aegis Hub Zero-Trust Clearance</p>
+        </div>
+        <button class="icon-btn" data-close-modal="modal-repo" aria-label="Close">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <form id="form-repo" class="stack-form">
+          <div class="field">
+            <label for="repo-name">Repository Name</label>
+            <input class="input" id="repo-name" type="text" placeholder="e.g. client-portal" required />
+          </div>
+          <div class="field">
+            <label for="repo-desc">Description</label>
+            <input class="input" id="repo-desc" type="text" placeholder="Short summary of project files" />
+          </div>
+          <div class="modal-foot">
+            <button type="button" class="btn btn-ghost" data-close-modal="modal-repo">Cancel</button>
+            <button type="submit" class="btn btn-primary">Create Repository</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Push File -->
+  <div class="modal-backdrop hidden" id="modal-push">
+    <div class="modal modal-sm">
+      <div class="modal-head">
+        <div>
+          <h3>Push File to Vault</h3>
+          <p class="card-sub" id="push-target-sub">Target repository: —</p>
+        </div>
+        <button class="icon-btn" data-close-modal="modal-push" aria-label="Close">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <form id="form-push" class="stack-form">
+          <label class="dropzone" for="push-file-input" id="push-dropzone">
+            <input type="file" id="push-file-input" hidden />
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 16V4m0 0l-4 4m4-4l4 4"/><path d="M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg>
+            <strong id="push-file-label">Click or drop a file to upload</strong>
+            <span class="muted-sm">Scanned automatically for malware &amp; unsafe signatures</span>
+          </label>
+          <div class="field">
+            <label for="push-commit-msg">Commit Message</label>
+            <input class="input" id="push-commit-msg" type="text" placeholder="Describe this update…" value="Upload via Aegis Hub" />
+          </div>
+          <div id="push-feedback" class="hidden"></div>
+          <div class="modal-foot">
+            <button type="button" class="btn btn-ghost" data-close-modal="modal-push">Cancel</button>
+            <button type="submit" class="btn btn-primary" id="btn-submit-push">Scan &amp; Push</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: File Version History & Rollback -->
+  <div class="modal-backdrop hidden" id="modal-versions">
+    <div class="modal">
+      <div class="modal-head">
+        <div>
+          <h3 id="versions-title">Version History</h3>
+          <p class="card-sub" id="versions-sub">—</p>
+        </div>
+        <button class="icon-btn" data-close-modal="modal-versions" aria-label="Close">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body" id="versions-body"></div>
+    </div>
+  </div>
+
+  <!-- Modal: 3-Step Auto-Healing Playbook -->
+  <div class="modal-backdrop hidden" id="modal-playbook">
+    <div class="modal modal-sm">
+      <div class="modal-head">
+        <div>
+          <h3>Automated Remediation Playbook</h3>
+          <p class="card-sub" id="playbook-sub">Restoring compromised endpoint safely</p>
+        </div>
+      </div>
+      <div class="modal-body">
+        <div class="playbook-steps" id="playbook-steps">
+          <div class="pb-step" data-step="0">
+            <span class="pb-indicator"></span>
+            <div><strong>1. Sever External C2 Tunnel</strong><small>Terminate unauthorized socket 185.220.101.42 and outbound session</small></div>
+          </div>
+          <div class="pb-step" data-step="1">
+            <span class="pb-indicator"></span>
+            <div><strong>2. Purge Process &amp; Rotate Tokens</strong><small>Clear malicious payload and invalidate compromised Hub credentials</small></div>
+          </div>
+          <div class="pb-step" data-step="2">
+            <span class="pb-indicator"></span>
+            <div><strong>3. Re-verify ML Baseline</strong><small>Confirm Isolation Forest score returns to safe threshold &amp; reconnect</small></div>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button class="btn btn-primary hidden" id="btn-playbook-done" data-close-modal="modal-playbook">Done</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Static-mode fallback simulator (used automatically on Vercel static hosting) -->
+  <script src="sim_client.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>

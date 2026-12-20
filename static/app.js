@@ -1,2068 +1,2561 @@
-/**
- * Project Doomsday — Dual-Section AI Network Defense Command Center
- * Section 1: Simulated Data (133-node radial topology, 4 scenarios, File Hub log, Report)
- * Section 2: Real Devices (Authorized host agent enrollment, HMAC telemetry, AI scoring, autonomous defense)
- */
+/* ============================================================================
+   AEGIS HUB — Ground-Up Application Controller
+   Warm Daylight Editorial Workspace · Live Server + Vercel Static Fallback
+   ============================================================================ */
 
-const state = {
-  activeSection: "simulated", // simulated | real
-  activeRealSubView: "agents", // agents | hub
-  data: null,
-  selectedNodeId: "device-4",
-  hoveredNodeId: null,
-  viewMode: "full",
-  minRiskFilter: 0,
-  scopeFilter: "all",
-  seenNotifSeq: 0,
-  camera: { x: 0, y: 0, scale: 1 },
-  targetCamera: { x: 0, y: 0, scale: 1 },
-  dragging: false,
-  dragStart: { x: 0, y: 0 },
-  animPhase: 0,
-  remediating: false,
+(() => {
+  "use strict";
 
-  // Real Devices section state
-  realServerUrl: window.location.origin.startsWith("http") && !window.location.hostname.includes("vercel.app")
-    ? window.location.origin
-    : "http://127.0.0.1:8050",
-  realServerOnline: false,
-  realData: null,
-  selectedRealId: null,
-  seenRealNotifSeq: 0,
-  lastEnrollCommands: null,
+  const VIEW_META = {
+    overview: {
+      title: "Overview",
+      crumb: "Executive posture across simulated lab, live computers, and shared vault",
+      cta: "Launch Scenario",
+    },
+    lab: {
+      title: "Threat Lab",
+      crumb: "AI-driven simulation, Isolation Forest diagnostics, and hub traffic inspection",
+      cta: "Trigger Attack",
+    },
+    fleet: {
+      title: "Live Fleet",
+      crumb: "Real authorized computers reporting HMAC-signed host telemetry",
+      cta: "+ Enroll Computer",
+    },
+    vault: {
+      title: "Shared Vault",
+      crumb: "Zero-trust versioned repositories protected by real-time device clearance",
+      cta: "Push File",
+    },
+    activity: {
+      title: "Activity & Audit",
+      crumb: "Unified chronological log across lab, transfers, agents, and vault",
+      cta: "Export Report",
+    },
+    reports: {
+      title: "Incident Reports",
+      crumb: "Executive containment summaries and print-ready PDF exports",
+      cta: "Print / PDF",
+    },
+  };
 
-  // Project Hub section state
-  hubData: null,
-  activeRepo: "project-alpha",
-  hubExpandedFile: null,
-  hubCleared: false,
-};
+  const state = {
+    activeView: "overview",
+    lens: "arch", // arch | matrix
+    reportMode: "sim", // sim | vault
+    vaultTab: "files", // files | quarantine | audit
+    staticMode: false,
+    clientSim: null,
+    serverBase: (localStorage.getItem("aegis_server_base") || "").replace(/\/+$/, ""),
+    sim: null,
+    real: null,
+    hub: null,
+    selectedNodeId: "device-4",
+    selectedRepo: localStorage.getItem("aegis_selected_repo") || "project-alpha",
+    selectedDeviceId: null,
+    creds: {
+      deviceId: sessionStorage.getItem("aegis_cred_id") || "",
+      token: sessionStorage.getItem("aegis_cred_token") || "",
+      cleared: null, // null | true | false
+      message: "",
+    },
+    alerts: [],
+    unreadAlerts: 0,
+    simAlertsBooted: false,
+    realAlertsBooted: false,
+    seenSimSeqs: new Set(),
+    seenRealSeqs: new Set(),
+    pendingPushFile: null,
+    demoTimer: null,
+    polling: null,
+    matrix: {
+      panX: 0,
+      panY: 0,
+      zoom: 1,
+      dragging: false,
+      dragStartX: 0,
+      dragStartY: 0,
+      dragMoved: false,
+      hoverId: null,
+      layoutNodes: [],
+      layoutZones: [],
+      search: "",
+      riskFilter: "all",
+      initialized: false,
+    },
+  };
 
-function escapeHtml(val) {
-  return String(val ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
+  // ---------------------------------------------------------------------------
+  // Utilities
+  // ---------------------------------------------------------------------------
+  const $ = (id) => document.getElementById(id);
 
-const canvas = document.getElementById("topology-canvas");
-const ctx = canvas.getContext("2d");
-const canvasWrap = document.getElementById("canvas-wrap");
-const tooltip = document.getElementById("node-tooltip");
-const chartCanvas = document.getElementById("telemetry-chart");
-const chartCtx = chartCanvas.getContext("2d");
-
-const realCanvas = document.getElementById("real-topology-canvas");
-const realCtx = realCanvas.getContext("2d");
-const realCanvasWrap = document.getElementById("real-canvas-wrap");
-const realChartCanvas = document.getElementById("real-telemetry-chart");
-const realChartCtx = realChartCanvas.getContext("2d");
-
-/* ---------------- API Helpers (Python backend with automatic Vercel static fallback) ---------------- */
-
-let useClientSim = false;
-let clientSim = null;
-
-function ensureClientSim() {
-  if (!clientSim && window.ClientNetworkSimulator) {
-    clientSim = new window.ClientNetworkSimulator();
+  function isDark() {
+    return document.documentElement.dataset.theme === "dark";
   }
-  useClientSim = true;
-  return clientSim;
-}
 
-async function apiGet(url) {
-  if (useClientSim) {
-    const sim = ensureClientSim();
-    return url === "/api/state" ? sim.tick() : sim.getState();
-  }
-  try {
-    const res = await fetch(url, { cache: "no-store" });
-    const ctype = res.headers.get("content-type") || "";
-    if (!res.ok || !ctype.includes("application/json")) {
-      throw new Error("Static host mode");
-    }
-    return await res.json();
-  } catch (err) {
-    const sim = ensureClientSim();
-    return sim.getState();
-  }
-}
-
-async function apiPost(url, payload = {}) {
-  let data;
-  if (useClientSim) {
-    data = ensureClientSim().handlePost(url, payload);
-  } else {
+  function applyTheme(mode) {
+    const next = mode === "dark" ? "dark" : "light";
+    document.documentElement.dataset.theme = next;
     try {
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const ctype = res.headers.get("content-type") || "";
-      if (!res.ok || !ctype.includes("application/json")) {
-        throw new Error("Static host mode");
-      }
-      data = await res.json();
-    } catch (err) {
-      data = ensureClientSim().handlePost(url, payload);
+      localStorage.setItem("aegis_theme", next);
+    } catch (_) {}
+    const btn = $("btn-theme-toggle");
+    if (btn) {
+      btn.title = next === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode";
+      btn.setAttribute("aria-label", btn.title);
+    }
+    if (state.sim) {
+      renderOverview();
+      renderArchDiagrams();
+      renderTelemetryChart();
+      if (state.lens === "matrix") renderClusterMatrix();
     }
   }
-  applyState(data);
-  return data;
-}
 
-async function pollState() {
-  try {
-    const data = await apiGet("/api/state");
-    applyState(data);
-  } catch (err) {
-    // Ignore transient poll errors
-  }
-}
-
-/* ---------------- Section Mode Switching ---------------- */
-
-function switchSection(mode) {
-  state.activeSection = mode === "real" ? "real" : "simulated";
-  const isSim = state.activeSection === "simulated";
-  const isReal = state.activeSection === "real";
-  const isHubSub = isReal && state.activeRealSubView === "hub";
-
-  document.getElementById("tab-sim-mode").classList.toggle("active", isSim);
-  document.getElementById("tab-real-mode").classList.toggle("active", isReal);
-
-  document.getElementById("section-simulated").classList.toggle("hidden", !isSim);
-  document.getElementById("section-real").classList.toggle("hidden", !isReal);
-
-  document.getElementById("sim-kpi-strip").classList.toggle("hidden", !isSim);
-  document.getElementById("real-kpi-strip").classList.toggle("hidden", !isReal || isHubSub);
-  document.getElementById("hub-kpi-strip").classList.toggle("hidden", !isHubSub);
-
-  setTimeout(() => {
-    if (isReal && state.activeRealSubView === "agents") resizeRealCanvas();
-    else if (isSim) resizeCanvas();
-  }, 30);
-}
-
-function switchRealSubView(sub) {
-  state.activeRealSubView = sub === "hub" ? "hub" : "agents";
-  const isHub = state.activeRealSubView === "hub";
-
-  document.getElementById("subtab-real-agents").classList.toggle("active", !isHub);
-  document.getElementById("subtab-real-hub").classList.toggle("active", isHub);
-
-  document.getElementById("real-subview-agents").classList.toggle("hidden", isHub);
-  document.getElementById("section-hub").classList.toggle("hidden", !isHub);
-
-  if (state.activeSection === "real") {
-    document.getElementById("real-kpi-strip").classList.toggle("hidden", isHub);
-    document.getElementById("hub-kpi-strip").classList.toggle("hidden", !isHub);
+  function esc(val) {
+    return String(val ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
   }
 
-  if (isHub) {
-    pollHubState();
-  } else {
-    setTimeout(resizeRealCanvas, 30);
-  }
-}
-
-/* ---------------- SECTION 1: Simulated State Application & UI ---------------- */
-
-function applyState(data) {
-  if (!data || !data.nodes) return;
-  state.data = data;
-
-  updateKPIs(data);
-  updateScenarioBanner(data);
-  updateHubClusterList(data);
-  updateInspector(data);
-  updateTransferLog(data);
-  updateEventFeed(data);
-  drawTelemetryChart(data.telemetry_history || []);
-  processNotifications(data.notifications || []);
-
-  if (!document.getElementById("report-modal").classList.contains("hidden")) {
-    renderReportModal(data.report);
+  function statusTone(node) {
+    if (!node) return "ok";
+    if (node.isolated) return "iso";
+    if (node.status === "compromised") return "crit";
+    if (node.status === "suspicious") return "warn";
+    return "ok";
   }
 
-  document.getElementById("toggle-auto-isolate").checked = !!data.auto_isolate;
-}
-
-function updateKPIs(data) {
-  const s = data.stats;
-  document.getElementById("kpi-total").textContent = s.total_nodes;
-  document.getElementById("badge-sim-count").textContent = s.total_nodes;
-  document.getElementById("kpi-safe").textContent = s.safe_nodes;
-  document.getElementById("kpi-suspicious").textContent = s.suspicious_nodes;
-  document.getElementById("kpi-compromised").textContent = s.compromised_nodes;
-  document.getElementById("kpi-isolated").textContent = s.isolated_nodes;
-  const mm = s.model_metrics;
-  document.getElementById("kpi-acc").textContent = mm
-    ? `${mm.f1_score}% / ${mm.accuracy}%`
-    : `${s.detection_accuracy}%`;
-}
-
-function updateScenarioBanner(data) {
-  const pill = document.getElementById("stage-pill");
-  const desc = document.getElementById("stage-desc");
-  const hubTag = document.getElementById("hub-integrity-tag");
-  const targetNode = (data.nodes || []).find((n) => n.id === data.active_target_id);
-  const targetName = targetNode ? targetNode.label : "Device 4";
-  const atk = (data.active_attack_type || "exfiltration").toLowerCase();
-
-  // Scenario-aware descriptions: never mention assets/victims belonging to a
-  // different attack type than the one currently running.
-  const isolatedDesc = {
-    exfiltration: `${targetName} severed from network. Project File Hub egress cut — no files can leave. Ready to run Remediation Playbook.`,
-    worm: `${targetName} severed from network. Lateral spread to Devices 1–3 stopped — peers safe. Ready to run Remediation Playbook.`,
-    bruteforce: `${targetName} severed from network. Brute-force attempts against the Project File Hub now fail. Ready to run Remediation Playbook.`,
-    ddos: `${targetName} severed from network. Flood traffic sinkholed — core services stay online. Ready to run Remediation Playbook.`,
-  };
-  const resolvedDesc = {
-    exfiltration: `Exfiltration blocked on ${targetName}, C2 tunnel terminated, and safe Project File Hub link restored.`,
-    worm: `Worm payload purged on ${targetName}, Devices 1–3 confirmed clean, and normal cluster traffic restored.`,
-    bruteforce: `Credential stuffing stopped at ${targetName}, and Project File Hub login verified.`,
-    ddos: `Flood drained from ${targetName}, packet loss normalized, and core network services fully restored.`,
-  };
-
-  pill.className = "stage-pill";
-  if (data.scenario_stage === "attack_detected") {
-    pill.classList.add("stage-attack");
-    pill.textContent = `ALERT [${(data.active_attack_type || "attack").toUpperCase()}]: ${targetName.toUpperCase()}`;
-    desc.textContent = `Active threat detected on ${targetName}. AI Defense evaluating containment...`;
-    hubTag.textContent = "ELEVATED LOAD";
-    hubTag.className = "mini-tag danger";
-  } else if (data.scenario_stage === "isolated") {
-    pill.classList.add("stage-isolated");
-    pill.textContent = `CONTAINED: ${targetName.toUpperCase()} ISOLATED`;
-    desc.textContent = isolatedDesc[atk] || `${targetName} severed from network. Threat traffic dropped and segment contained. Ready to run Remediation Playbook.`;
-    hubTag.textContent = "HUB PROTECTED";
-    hubTag.className = "mini-tag safe";
-  } else if (data.scenario_stage === "resolved") {
-    pill.classList.add("stage-resolved");
-    pill.textContent = `RESOLVED: ${targetName.toUpperCase()} CLEAN`;
-    desc.textContent = resolvedDesc[atk] || `Threat cleared on ${targetName}, services restored, and normal network traffic resumed.`;
-    hubTag.textContent = "HUB SECURE";
-    hubTag.className = "mini-tag safe";
-  } else {
-    pill.textContent = "STATUS: HEALTHY NETWORK";
-    desc.textContent = "Devices 1–4 sharing project files normally via Project File Hub.";
-    hubTag.textContent = "HUB SECURE";
-    hubTag.className = "mini-tag safe";
+  function toneLabel(tone) {
+    if (tone === "iso") return "ISOLATED";
+    if (tone === "crit") return "COMPROMISED";
+    if (tone === "warn") return "SUSPICIOUS";
+    return "SAFE";
   }
-}
 
-function updateHubClusterList(data) {
-  const container = document.getElementById("hub-devices-list");
-  const ids = ["project-hub", "device-1", "device-2", "device-3", "device-4", "hacker-c2"];
-  const nodeMap = new Map(data.nodes.map((n) => [n.id, n]));
+  function pillClassForTone(tone) {
+    if (tone === "iso") return "pill-iso";
+    if (tone === "crit") return "pill-crit";
+    if (tone === "warn") return "pill-warn";
+    return "pill-ok";
+  }
 
-  container.innerHTML = "";
-  for (const id of ids) {
-    const n = nodeMap.get(id);
-    if (!n) continue;
-    const row = document.createElement("div");
-    row.className = `hub-dev-row ${state.selectedNodeId === id ? "selected" : ""}`;
-    row.onclick = () => {
-      state.selectedNodeId = id;
-      updateInspector(data);
-      updateHubClusterList(data);
-    };
+  function sevFromString(s) {
+    const k = String(s || "").toLowerCase();
+    if (k.includes("crit") || k.includes("deny") || k.includes("quarantine") || k.includes("blocked")) return "critical";
+    if (k.includes("warn")) return "warning";
+    if (k.includes("succ") || k.includes("allow") || k.includes("clean") || k.includes("resolv")) return "success";
+    return "info";
+  }
 
-    const tel = n.telemetry;
-    let subText = `${n.ip} · ${tel.file_req_per_min} req/m · ${tel.outbound_mbps} MB/s`;
-    if (id === "hacker-c2") {
-      subText =
-        data.scenario_stage === "attack_detected"
-          ? `${n.ip} · ACTIVE C2 TUNNEL`
-          : n.status === "compromised"
-          ? `${n.ip} · BLOCKED AT PERIMETER`
-          : `${n.ip} · External (No Tunnel)`;
+  function apiUrl(path) {
+    if (path.startsWith("/api/real") || path.startsWith("/api/hub")) {
+      return state.serverBase ? `${state.serverBase}${path}` : path;
     }
-
-    row.innerHTML = `
-      <div class="dev-meta">
-        <span class="dev-name">${n.label}</span>
-        <span class="dev-sub">${subText}</span>
-      </div>
-      <span class="status-pill st-${n.status}">${n.status}</span>
-    `;
-    container.appendChild(row);
-  }
-}
-
-function renderContributionBars(contribs) {
-  const list = (contribs || []).filter((c) => c.pct > 0);
-  if (!list.length) return "";
-  return `
-    <div style="font-size:11px;font-weight:700;color:#94a3b8;margin-top:4px;">FEATURE CONTRIBUTION BREAKDOWN</div>
-    <div class="contrib-list">
-      ${list
-        .map(
-          (c) => `
-        <div class="contrib-row">
-          <div class="contrib-head"><span>${c.label} (${c.value})</span><strong>+${c.pct}%</strong></div>
-          <div class="contrib-bar-bg"><div class="contrib-bar-fill" style="width:${c.pct}%"></div></div>
-        </div>`
-        )
-        .join("")}
-    </div>`;
-}
-
-function updateInspector(data) {
-  const box = document.getElementById("node-inspector");
-  const node = data.nodes.find((n) => n.id === state.selectedNodeId) || data.nodes[0];
-  if (!node) return;
-
-  const mm = data.stats && data.stats.model_metrics;
-  if (mm) {
-    document.getElementById("model-metrics-tag").textContent = `F1 ${mm.f1_score}% · ${mm.avg_inference_ms}ms`;
+    return path;
   }
 
-  const tel = node.telemetry;
-  const riskColor =
-    node.risk_score >= 75 ? "#f87171" : node.risk_score >= 45 ? "#fbbf24" : "#2dd4bf";
-
-  const benchHtml = mm
-    ? `<div class="model-bench-strip" title="Validated against ${mm.samples_tested} labeled test vectors">
-        <div><span>Accuracy</span><strong>${mm.accuracy}%</strong></div>
-        <div><span>Precision</span><strong>${mm.precision}%</strong></div>
-        <div><span>Recall</span><strong>${mm.recall}%</strong></div>
-        <div><span>F1 Score</span><strong>${mm.f1_score}%</strong></div>
-      </div>`
-    : "";
-
-  const contribHtml = renderContributionBars(node.contributions);
-  const reasonsHtml =
-    node.reasons && node.reasons.length
-      ? `<ul class="reasons-list">${node.reasons.map((r) => `<li>${r}</li>`).join("")}</ul>`
-      : `<div style="color:#94a3b8;font-size:11px;margin:6px 0 8px;">No behavioral anomalies detected by Isolation Forest.</div>`;
-
-  const showIsolate = !node.isolated && node.id !== "project-hub" && node.id !== "hacker-c2";
-  const showResolve = node.compromised || node.isolated;
-
-  box.innerHTML = `
-    ${benchHtml}
-    <div class="insp-top">
-      <div>
-        <div style="font-weight:700;font-size:14px;">${node.label}</div>
-        <div style="color:#94a3b8;font-size:11px;">${node.ip} · ${node.host_type.toUpperCase()}</div>
-      </div>
-      <div class="risk-badge" style="color:${riskColor};">Risk ${node.risk_score}/100</div>
-    </div>
-    <div class="insp-grid">
-      <div class="insp-metric"><span>File Demand</span><strong>${tel.file_req_per_min} req/min</strong></div>
-      <div class="insp-metric"><span>Outbound Traffic</span><strong>${tel.outbound_mbps} MB/s</strong></div>
-      <div class="insp-metric"><span>Failed Logins</span><strong>${tel.failed_logins}</strong></div>
-      <div class="insp-metric"><span>Status</span><strong style="text-transform:uppercase;">${node.status}</strong></div>
-    </div>
-    ${contribHtml}
-    <div style="font-size:11px;font-weight:700;color:#94a3b8;">AI EXPLAINABILITY</div>
-    ${reasonsHtml}
-    <div class="insp-actions">
-      ${showIsolate ? `<button class="btn btn-isolate" onclick="isolateNode('${node.id}')">🛡️ Isolate Node</button>` : ""}
-      ${showResolve ? `<button class="btn btn-resolve" onclick="runRemediationPlaybook('${node.id}')">✅ Resolve Issue</button>` : ""}
-      ${node.isolated && !node.compromised ? `<button class="btn btn-secondary" onclick="restoreNode('${node.id}')">🔗 Restore Link</button>` : ""}
-    </div>
-  `;
-}
-
-function updateTransferLog(data) {
-  const el = document.getElementById("transfer-log");
-  const list = data.file_transfers || [];
-  el.innerHTML = list
-    .slice(0, 12)
-    .map((tx) => {
-      const cls = tx.outcome.includes("DENIED")
-        ? "tx-denied"
-        : tx.outcome.includes("FLAGGED")
-        ? "tx-flagged"
-        : "";
-      const outColor = tx.outcome.includes("DENIED")
-        ? "#fca5a5"
-        : tx.outcome.includes("FLAGGED")
-        ? "#fcd34d"
-        : "#5eead4";
-      return `
-        <div class="transfer-row ${cls}">
-          <div>
-            <strong>${tx.device}</strong> · ${tx.action} <code>${tx.file}</code> (${tx.size})
-          </div>
-          <span class="tx-outcome" style="color:${outColor};">${tx.outcome}</span>
-        </div>`;
-    })
-    .join("");
-}
-
-function updateEventFeed(data) {
-  const feed = document.getElementById("event-feed");
-  const events = data.events || [];
-  document.getElementById("event-count-tag").textContent = `${events.length} events`;
-
-  feed.innerHTML = events
-    .slice(0, 20)
-    .map(
-      (ev) => `
-      <div class="event-item sev-${ev.severity}">
-        <span class="event-time">${ev.time}</span>
-        <span>${ev.message}</span>
-      </div>`
-    )
-    .join("");
-}
-
-/* ---------------- 3-Step Auto-Healing Remediation Playbook ---------------- */
-
-async function runRemediationPlaybook(nodeId) {
-  if (state.remediating) return;
-  const targetId = nodeId || (state.data && state.data.active_target_id) || "device-4";
-  state.selectedNodeId = targetId;
-  state.remediating = true;
-
-  const box = document.getElementById("playbook-container");
-  const steps = [
-    "1. Killing Hacker C2 Socket (185.220.101.42) & dropping sessions",
-    "2. Purging malicious payload & rotating Project Hub access tokens",
-    "3. Re-verifying ML baseline (<20 Risk) & restoring safe Hub link",
-  ];
-
-  box.classList.remove("hidden");
-  const renderPlaybook = (activeIdx) => {
-    box.innerHTML = `
-      <div class="playbook-title">AUTO-HEALING REMEDIATION PLAYBOOK (${targetId.toUpperCase()})</div>
-      ${steps
-        .map((label, i) => {
-          const cls = i < activeIdx ? "done" : i === activeIdx ? "active" : "";
-          const icon = i < activeIdx ? "✔" : i === activeIdx ? "⏳" : "○";
-          return `<div class="play-step ${cls}">${icon} ${label}</div>`;
-        })
-        .join("")}
-    `;
-  };
-
-  renderPlaybook(0);
-  await new Promise((r) => setTimeout(r, 420));
-  renderPlaybook(1);
-  await new Promise((r) => setTimeout(r, 420));
-  renderPlaybook(2);
-  await new Promise((r) => setTimeout(r, 420));
-
-  await apiPost("/api/resolve", { node_id: targetId });
-  renderPlaybook(3);
-  state.remediating = false;
-  setTimeout(() => box.classList.add("hidden"), 3500);
-}
-
-/* ---------------- Pop-up Notifications (Shared across Simulated & Real) ---------------- */
-
-function processNotifications(notifications) {
-  for (const n of notifications) {
-    if (n.seq > state.seenNotifSeq) {
-      state.seenNotifSeq = n.seq;
-      showToast(n, false);
+  async function apiGet(path) {
+    const res = await fetch(apiUrl(path), { cache: "no-store" });
+    const ct = res.headers.get("content-type") || "";
+    if (!ct.includes("application/json")) {
+      throw new Error(`Non-JSON response (${res.status})`);
     }
-  }
-}
-
-function processRealNotifications(notifications) {
-  for (const n of notifications) {
-    if (n.seq > state.seenRealNotifSeq) {
-      state.seenRealNotifSeq = n.seq;
-      showToast(n, true);
-    }
-  }
-}
-
-function showToast(notif, isReal = false) {
-  const container = document.getElementById("toast-container");
-  const toast = document.createElement("div");
-  const cls =
-    notif.severity === "warning"
-      ? "toast-warning"
-      : notif.severity === "success"
-      ? "toast-success"
-      : "";
-  toast.className = `toast ${cls}`;
-
-  let actionBtns = "";
-  if (isReal) {
-    if (notif.action === "isolate_real") {
-      actionBtns += `<button class="btn btn-isolate" onclick="realAction('${notif.device_id}', 'ISOLATE')">🛡️ Isolate Host</button>`;
-    }
-    if (notif.action === "resolve_real" || notif.action === "auto_defended") {
-      actionBtns += `<button class="btn btn-resolve" onclick="realAction('${notif.device_id}', 'RESOLVE')">✅ Resolve Host</button>`;
-    }
-  } else {
-    if (notif.action === "manual_isolate" || notif.action === "auto_isolating") {
-      actionBtns += `<button class="btn btn-isolate" onclick="isolateNode('${notif.node_id}')">🛡️ Isolate Now</button>`;
-    }
-    if (notif.action === "view_report") {
-      actionBtns += `<button class="btn btn-report" onclick="openReportModal()">📋 Check Security Report</button>`;
-      actionBtns += `<button class="btn btn-resolve" onclick="runRemediationPlaybook('${notif.node_id}')">✅ Resolve Issue</button>`;
-    }
-  }
-  actionBtns += `<button class="btn btn-secondary" onclick="this.closest('.toast').remove()">Dismiss</button>`;
-
-  toast.innerHTML = `
-    <div class="toast-header">
-      <span class="toast-title">${notif.title}</span>
-      <button class="toast-close" onclick="this.closest('.toast').remove()">✕</button>
-    </div>
-    <div class="toast-msg">${notif.message}</div>
-    <div class="toast-actions">${actionBtns}</div>
-  `;
-
-  container.prepend(toast);
-  while (container.children.length > 3) {
-    container.lastElementChild.remove();
-  }
-  if (notif.severity === "success") {
-    setTimeout(() => toast.remove(), 12000);
-  }
-}
-
-/* ---------------- Security Report Modal & Export ---------------- */
-
-function openReportModal() {
-  if (state.data && state.data.report) {
-    renderReportModal(state.data.report);
-  }
-  document.getElementById("report-modal").classList.remove("hidden");
-}
-
-function closeReportModal() {
-  document.getElementById("report-modal").classList.add("hidden");
-}
-
-function exportReportJson() {
-  if (!state.data || !state.data.report) return;
-  const payload = {
-    report: state.data.report,
-    model_metrics: state.data.stats.model_metrics,
-    recent_file_transfers: state.data.file_transfers,
-  };
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `project-doomsday-report-${Date.now()}.json`;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
-function renderReportModal(report) {
-  if (!report) return;
-  document.getElementById("report-timestamp").textContent = `Generated: ${report.generated_at}`;
-  const isDanger = report.scenario_stage === "attack_detected";
-
-  const peerRows = (report.peer_devices || [])
-    .map(
-      (p) => `
-      <tr>
-        <td>${p.label}</td>
-        <td>${p.ip}</td>
-        <td><span class="status-pill st-${p.status}">${p.status}</span></td>
-        <td>${p.risk_score}/100</td>
-      </tr>`
-    )
-    .join("");
-
-  const comp = report.comparison;
-  const d4 = report.compromised_device;
-
-  document.getElementById("report-body").innerHTML = `
-    <div class="report-banner ${isDanger ? "danger" : ""}">
-      <strong>Containment Status:</strong> ${report.containment_status}<br/>
-      <strong>Attack Vector:</strong> ${(report.attack_type || "exfiltration").toUpperCase()}<br/>
-      <strong>Hacker Access Verification:</strong> ${report.hacker_access_status}<br/>
-      <strong>Project File Hub (${report.hub_ip}):</strong> ${report.hub_status}
-    </div>
-
-    <div class="report-grid">
-      <div class="report-box">
-        <h4>Target Node (${d4.label})</h4>
-        <div>IP: <strong>${d4.ip}</strong></div>
-        <div>Isolated: <strong>${d4.isolated ? "YES (Quarantined)" : "NO"}</strong></div>
-        <div>ML Risk Score: <strong>${d4.risk_score}/100</strong></div>
-      </div>
-      <div class="report-box">
-        <h4>Peer Devices Protection</h4>
-        <div>Devices 1–3 Status: <strong>${report.peer_devices_safe ? "100% SAFE & OPERATIONAL" : "CHECK"}</strong></div>
-        <div>Unauthorized Hub Access: <strong>BLOCKED</strong></div>
-        <div>Lateral Spread: <strong>0 Nodes Affected</strong></div>
-      </div>
-    </div>
-
-    <div>
-      <h4 style="font-size:12px;color:#94a3b8;margin-bottom:6px;text-transform:uppercase;">Connected Project Devices Verification</h4>
-      <table class="report-table">
-        <thead><tr><th>Device</th><th>IP Address</th><th>Status</th><th>Risk Score</th></tr></thead>
-        <tbody>${peerRows}</tbody>
-      </table>
-    </div>
-
-    <div>
-      <h4 style="font-size:12px;color:#94a3b8;margin-bottom:6px;text-transform:uppercase;">Parallel Defense Comparison (With vs. Without AI)</h4>
-      <table class="report-table">
-        <thead><tr><th>Metric</th><th>With Project Doomsday AI</th><th>Without Defense</th></tr></thead>
-        <tbody>
-          <tr><td>Project File Hub Breached</td><td><strong style="color:#34d399;">No (Protected)</strong></td><td style="color:#f87171;">Yes (Full Compromise)</td></tr>
-          <tr><td>Devices Infected</td><td><strong>0 Peer Devices</strong></td><td style="color:#f87171;">${comp.without_defense.peers_infected} Devices</td></tr>
-          <tr><td>Project Files Exfiltrated</td><td><strong>${comp.with_doomsday.files_exfiltrated}</strong></td><td style="color:#f87171;">${comp.without_defense.files_exfiltrated}</td></tr>
-          <tr><td>AI Detection Latency</td><td><strong>${comp.with_doomsday.detection_time_ms} ms</strong></td><td style="color:#f87171;">${comp.without_defense.detection_time_ms}</td></tr>
-        </tbody>
-      </table>
-    </div>
-  `;
-}
-
-/* ---------------- Telemetry Charts ---------------- */
-
-function drawGenericChart(cEl, c2d, history, getA, getB, labelA, labelB, heightPx = 120) {
-  const w = cEl.clientWidth || 330;
-  if (cEl.width !== w) cEl.width = w;
-  cEl.height = heightPx;
-
-  c2d.clearRect(0, 0, w, heightPx);
-  if (!history || !history.length) return;
-
-  const pad = { l: 34, r: 10, t: 14, b: 18 };
-  const pw = w - pad.l - pad.r;
-  const ph = heightPx - pad.t - pad.b;
-
-  const maxVal = Math.max(20, ...history.map((d) => Math.max(getA(d), getB(d))));
-
-  c2d.strokeStyle = "rgba(148,163,184,0.14)";
-  c2d.lineWidth = 1;
-  for (let i = 0; i <= 3; i++) {
-    const y = pad.t + (ph * i) / 3;
-    c2d.beginPath();
-    c2d.moveTo(pad.l, y);
-    c2d.lineTo(w - pad.r, y);
-    c2d.stroke();
-  }
-
-  const drawSeries = (getter, color) => {
-    c2d.strokeStyle = color;
-    c2d.lineWidth = 2;
-    c2d.beginPath();
-    history.forEach((pt, idx) => {
-      const x = pad.l + (pw * idx) / Math.max(history.length - 1, 1);
-      const y = pad.t + ph - (Math.min(getter(pt), maxVal) / maxVal) * ph;
-      if (idx === 0) c2d.moveTo(x, y);
-      else c2d.lineTo(x, y);
-    });
-    c2d.stroke();
-  };
-
-  drawSeries(getA, "#2dd4bf");
-  drawSeries(getB, "#f59e0b");
-
-  c2d.fillStyle = "#94a3b8";
-  c2d.font = "10px Segoe UI";
-  c2d.fillText(Math.round(maxVal), 4, pad.t + 8);
-  c2d.fillText("0", 14, pad.t + ph);
-
-  c2d.fillStyle = "#2dd4bf";
-  c2d.fillText(`● ${labelA}`, pad.l + 4, 11);
-  c2d.fillStyle = "#f59e0b";
-  c2d.fillText(`● ${labelB}`, pad.l + 90, 11);
-}
-
-function drawTelemetryChart(history) {
-  drawGenericChart(
-    chartCanvas,
-    chartCtx,
-    history,
-    (d) => d.total_mbps,
-    (d) => d.device4_req,
-    "Net MB/s",
-    "Target Req/m",
-    120
-  );
-}
-
-/* ---------------- Simulated Topology Canvas Renderer ---------------- */
-
-function fitCameraToMode(mode) {
-  const cw = canvas.width;
-  const ch = canvas.height;
-  if (!cw || !ch) return;
-
-  if (mode === "hub") {
-    const minX = 765;
-    const maxX = 1345;
-    const minY = 300;
-    const maxY = 610;
-    const cx = (minX + maxX) / 2;
-    const cy = (minY + maxY) / 2;
-    const scale = Math.min((cw - 60) / (maxX - minX), (ch - 135) / (maxY - minY));
-    state.targetCamera = {
-      x: cw / 2 - cx * scale,
-      y: (ch - 85) / 2 - cy * scale - 6,
-      scale,
-    };
-  } else {
-    const scale = Math.min((cw - 40) / 1180, (ch - 70) / 680);
-    const cx = 740;
-    const cy = 415;
-    state.targetCamera = {
-      x: cw / 2 - cx * scale,
-      y: ch / 2 - cy * scale - 14,
-      scale,
-    };
-  }
-  state.camera = { ...state.targetCamera };
-}
-
-function resizeCanvas() {
-  const rect = canvasWrap.getBoundingClientRect();
-  if (!rect.width || !rect.height) return;
-  canvas.width = rect.width;
-  canvas.height = rect.height;
-  fitCameraToMode(state.viewMode);
-}
-
-function screenToWorld(sx, sy) {
-  return {
-    x: (sx - state.camera.x) / state.camera.scale,
-    y: (sy - state.camera.y) / state.camera.scale,
-  };
-}
-
-function getNodeRadius(node) {
-  if (node.id === "project-hub" || node.id === "dev-vpc") return 18;
-  if (node.node_class === "network") return 13;
-  if (node.node_class === "subnet") return 12;
-  return 9.5;
-}
-
-function getNodeColors(node) {
-  if (node.status === "compromised") return { fill: "#ef4444", ring: "#fca5a5", glow: "rgba(239,68,68,0.65)" };
-  if (node.status === "isolated") return { fill: "#7e22ce", ring: "#f59e0b", glow: "rgba(168,85,247,0.55)" };
-  if (node.status === "suspicious") return { fill: "#f59e0b", ring: "#fde047", glow: "rgba(245,158,11,0.55)" };
-  if (node.node_type === "managed") return { fill: "#1d6fe8", ring: "#60a5fa", glow: "rgba(37,99,235,0.35)" };
-  if (node.node_type === "cloud") return { fill: "#626d96", ring: "#94a3b8", glow: null };
-  if (node.node_type === "unmanaged") return { fill: "#475569", ring: "#94a3b8", glow: null };
-  const hasAmberHalo = node.cluster === "fan-a" || node.cluster === "fan-b" || node.cluster === "bridge";
-  return {
-    fill: "#1fd6bf",
-    ring: hasAmberHalo && parseInt(node.id.slice(-1), 10) % 2 === 0 ? "#eab308" : "#2dd4bf",
-    glow: null,
-  };
-}
-
-function drawNodeGlyph(c, node, r) {
-  c.save();
-  c.strokeStyle = "rgba(9, 14, 26, 0.85)";
-  c.fillStyle = "rgba(9, 14, 26, 0.85)";
-  c.lineWidth = 1.5;
-
-  if (node.host_type === "hacker") {
-    c.beginPath();
-    c.moveTo(0, -r * 0.52);
-    c.lineTo(r * 0.5, r * 0.42);
-    c.lineTo(-r * 0.5, r * 0.42);
-    c.closePath();
-    c.stroke();
-  } else if (node.host_type === "fileserver") {
-    c.strokeRect(-r * 0.45, -r * 0.32, r * 0.9, r * 0.65);
-    c.beginPath();
-    c.moveTo(-r * 0.45, -r * 0.08);
-    c.lineTo(r * 0.45, -r * 0.08);
-    c.stroke();
-  } else if (node.host_type === "workstation" && node.is_project_core) {
-    c.strokeRect(-r * 0.42, -r * 0.36, r * 0.84, r * 0.55);
-    c.beginPath();
-    c.moveTo(-r * 0.25, r * 0.35);
-    c.lineTo(r * 0.25, r * 0.35);
-    c.stroke();
-  } else if (node.cluster === "fan-a" || node.cluster === "bridge") {
-    c.beginPath();
-    c.moveTo(0, -r * 0.42);
-    c.lineTo(r * 0.38, r * 0.32);
-    c.lineTo(-r * 0.38, r * 0.32);
-    c.closePath();
-    c.stroke();
-  }
-  c.restore();
-}
-
-function renderTopology() {
-  state.animPhase += 0.025;
-
-  if (state.activeSection === "real") {
-    renderRealTopology();
-    requestAnimationFrame(renderTopology);
-    return;
-  }
-
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-  if (!state.data) {
-    requestAnimationFrame(renderTopology);
-    return;
-  }
-
-  state.camera.x += (state.targetCamera.x - state.camera.x) * 0.16;
-  state.camera.y += (state.targetCamera.y - state.camera.y) * 0.16;
-  state.camera.scale += (state.targetCamera.scale - state.camera.scale) * 0.16;
-
-  const nodes = state.data.nodes;
-  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
-  const edges = state.data.edges;
-
-  const visibleNodeIds = new Set(
-    nodes
-      .filter((n) => {
-        if (state.scopeFilter === "project-core" && !n.is_project_core) return false;
-        if (n.risk_score < state.minRiskFilter && !n.is_project_core) return false;
-        return true;
-      })
-      .map((n) => n.id)
-  );
-
-  ctx.save();
-  ctx.translate(state.camera.x, state.camera.y);
-  ctx.scale(state.camera.scale, state.camera.scale);
-
-  if (visibleNodeIds.has("project-hub")) {
-    ctx.save();
-    ctx.strokeStyle = "rgba(59, 130, 246, 0.28)";
-    ctx.fillStyle = "rgba(30, 58, 138, 0.09)";
-    ctx.setLineDash([6, 5]);
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.roundRect(775, 315, 295, 275, 18);
-    ctx.fill();
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = "rgba(147, 197, 253, 0.72)";
-    ctx.font = "bold 11px Segoe UI";
-    ctx.fillText("PROJECT FILE HUB CLUSTER (4 DEVICES)", 792, 334);
-    ctx.restore();
-  }
-
-  for (const e of edges) {
-    if (e.status === "dormant") continue;
-    if (!visibleNodeIds.has(e.source) || !visibleNodeIds.has(e.target)) continue;
-    const s = nodeMap.get(e.source);
-    const t = nodeMap.get(e.target);
-    if (!s || !t) continue;
-
-    ctx.save();
-    if (e.status === "blocked") {
-      ctx.strokeStyle = "rgba(239, 68, 68, 0.85)";
-      ctx.lineWidth = 2.2;
-      ctx.setLineDash([6, 6]);
-    } else if (e.status === "attack") {
-      ctx.strokeStyle = "rgba(239, 68, 68, 0.95)";
-      ctx.lineWidth = 3.0;
-    } else if (e.kind === "project") {
-      ctx.strokeStyle = "rgba(45, 212, 191, 0.72)";
-      ctx.lineWidth = 2.2;
-    } else if (e.kind === "bridge") {
-      ctx.strokeStyle = "rgba(234, 179, 8, 0.34)";
-      ctx.lineWidth = 1.0;
-    } else {
-      ctx.strokeStyle = "rgba(148, 163, 184, 0.26)";
-      ctx.lineWidth = 0.9;
-    }
-
-    ctx.beginPath();
-    ctx.moveTo(s.x, s.y);
-    ctx.lineTo(t.x, t.y);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    if (e.status === "blocked" && (e.kind === "project" || e.source === "device-4" || e.target === "device-4" || e.id.startsWith("e-brute-"))) {
-      const mx = (s.x + t.x) / 2;
-      const my = (s.y + t.y) / 2;
-      ctx.fillStyle = "#7f1d1d";
-      ctx.strokeStyle = "#ef4444";
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.roundRect(mx - 28, my - 9, 56, 18, 5);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = "#fecaca";
-      ctx.font = "bold 9px Segoe UI";
-      ctx.textAlign = "center";
-      ctx.fillText("ISOLATED", mx, my + 3);
-    }
-
-    if (e.status === "active" && e.kind === "project") {
-      const p = (state.animPhase * 0.65) % 1;
-      const px = s.x + (t.x - s.x) * p;
-      const py = s.y + (t.y - s.y) * p;
-      ctx.fillStyle = "#5eead4";
-      ctx.beginPath();
-      ctx.arc(px, py, 3, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (e.status === "attack") {
-      for (let k = 0; k < 3; k++) {
-        const p = (state.animPhase * 1.6 + k * 0.33) % 1;
-        const px = s.x + (t.x - s.x) * p;
-        const py = s.y + (t.y - s.y) * p;
-        ctx.fillStyle = "#fca5a5";
-        ctx.beginPath();
-        ctx.arc(px, py, 3.8, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-    ctx.restore();
-  }
-
-  for (const node of nodes) {
-    if (!visibleNodeIds.has(node.id)) continue;
-    const r = getNodeRadius(node);
-    const cols = getNodeColors(node);
-    const isSelected = state.selectedNodeId === node.id;
-    const isHovered = state.hoveredNodeId === node.id;
-
-    ctx.save();
-    ctx.translate(node.x, node.y);
-
-    if (node.status === "compromised") {
-      const pulseR = r + 5 + Math.sin(state.animPhase * 4) * 3;
-      ctx.strokeStyle = "rgba(239, 68, 68, 0.75)";
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.arc(0, 0, pulseR, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-
-    if (isSelected || isHovered) {
-      ctx.strokeStyle = "#ffffff";
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(0, 0, r + 3.5, 0, Math.PI * 2);
-      ctx.stroke();
-    } else if (cols.ring) {
-      ctx.strokeStyle = cols.ring;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(0, 0, r + 1.5, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-
-    if (cols.glow) {
-      ctx.shadowColor = cols.glow;
-      ctx.shadowBlur = 12;
-    }
-
-    ctx.fillStyle = cols.fill;
-    ctx.beginPath();
-    ctx.arc(0, 0, r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.shadowBlur = 0;
-
-    drawNodeGlyph(ctx, node, r);
-
-    const showLabel =
-      node.is_project_core ||
-      ["dev-nat", "dev-vpc", "dev-internet-a", "dev-internet-b", "core-hub-a", "core-hub-b"].includes(node.id) ||
-      isHovered ||
-      isSelected;
-
-    if (showLabel) {
-      ctx.font = node.id === "project-hub" ? "bold 11px Segoe UI" : "600 10px Segoe UI";
-      ctx.textAlign = "center";
-      ctx.fillStyle = "rgba(5, 7, 15, 0.85)";
-      const tw = ctx.measureText(node.label).width + 10;
-      ctx.fillRect(-tw / 2, r + 5, tw, 15);
-      ctx.fillStyle = node.status === "compromised" ? "#fca5a5" : "#e2e8f0";
-      ctx.fillText(node.label, 0, r + 16);
-    }
-
-    ctx.restore();
-  }
-
-  ctx.restore();
-  requestAnimationFrame(renderTopology);
-}
-
-/* ---------------- SECTION 2: Real Devices Logic & Canvas ---------------- */
-
-function resizeRealCanvas() {
-  const rect = realCanvasWrap.getBoundingClientRect();
-  if (!rect.width || !rect.height) return;
-  realCanvas.width = rect.width;
-  realCanvas.height = rect.height;
-}
-
-async function pollRealState() {
-  const base = (document.getElementById("real-server-url").value || state.realServerUrl).trim().replace(/\/+$/, "");
-  state.realServerUrl = base;
-
-  const dlLink = document.getElementById("btn-download-agent");
-  if (dlLink) {
-    dlLink.href = `${base}/api/real/download-agent`;
-  }
-
-  try {
-    const res = await fetch(`${base}/api/real/state`, { cache: "no-store" });
-    const ctype = res.headers.get("content-type") || "";
-    if (!res.ok || !ctype.includes("application/json")) {
-      throw new Error("Non-JSON response");
-    }
-    const rdata = await res.json();
-    state.realServerOnline = true;
-    state.realData = rdata;
-    applyRealState(rdata);
-  } catch (err) {
-    state.realServerOnline = false;
-    updateRealOfflineBanner();
-  }
-}
-
-function updateRealOfflineBanner() {
-  const pill = document.getElementById("real-conn-pill");
-  const desc = document.getElementById("real-conn-desc");
-  pill.className = "stage-pill stage-attack";
-  pill.textContent = "CENTRAL SERVER: OFFLINE";
-  desc.textContent = `Cannot reach ${state.realServerUrl}/api/real/state. Run "python server.py" locally to enroll and monitor real computers.`;
-  const dlLink = document.getElementById("btn-download-agent");
-  if (dlLink) dlLink.href = "/doomsday_agent.py";
-}
-
-function applyRealState(rdata) {
-  const pill = document.getElementById("real-conn-pill");
-  const desc = document.getElementById("real-conn-desc");
-  pill.className = "stage-pill stage-resolved";
-  pill.textContent = "CENTRAL AGENT SERVER: CONNECTED";
-  desc.textContent = "Authorized hosts send HMAC-SHA256 signed telemetry; Isolation Forest scores & enforces defense autonomously.";
-
-  const s = rdata.stats;
-  document.getElementById("rkpi-enrolled").textContent = s.enrolled;
-  document.getElementById("rkpi-online").textContent = s.online;
-  document.getElementById("rkpi-suspicious").textContent = s.suspicious;
-  document.getElementById("rkpi-compromised").textContent = s.compromised;
-  document.getElementById("rkpi-isolated").textContent = s.isolated;
-
-  const badge = document.getElementById("badge-real-count");
-  badge.textContent = s.compromised > 0 ? `${s.compromised} Threat!` : `${s.online} Live`;
-  badge.classList.toggle("alert", s.compromised > 0 || s.suspicious > 0);
-
-  document.getElementById("real-mesh-tag").textContent = `${s.online}/${s.enrolled} Online`;
-  document.getElementById("toggle-real-autodefend").checked = !!rdata.auto_defend;
-
-  const devices = rdata.devices || [];
-  if (!state.selectedRealId && devices.length) {
-    state.selectedRealId = devices[0].device_id;
-  }
-
-  updateRealPipeline(devices);
-  updateRealTable(devices);
-  updateRealInspector(devices);
-  updateRealFeed(rdata.events || []);
-  processRealNotifications(rdata.notifications || []);
-
-  const selected = devices.find((d) => d.device_id === state.selectedRealId) || devices[0];
-  if (selected && selected.history) {
-    drawGenericChart(
-      realChartCanvas,
-      realChartCtx,
-      selected.history,
-      (d) => d.outbound_mbps,
-      (d) => d.risk_score,
-      "Out MB/s",
-      "Risk Score",
-      110
-    );
-  } else {
-    realChartCtx.clearRect(0, 0, realChartCanvas.width, realChartCanvas.height);
-  }
-}
-
-function updateRealPipeline(devices) {
-  const anyEnrolled = devices.length > 0;
-  const anyOnline = devices.some((d) => d.online);
-  const anyThreat = devices.some((d) => d.status === "suspicious" || d.status === "compromised");
-  const anyDefended = devices.some((d) => d.isolated || (d.enforcement_state || "").includes("ENFORCED") || (d.enforcement_state || "").includes("QUARANTINED") || (d.enforcement_state || "").includes("RESTORED"));
-
-  const setPipe = (id, active, alert = false) => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.className = `pipe-step${alert ? " alert" : active ? " active" : ""}`;
-  };
-
-  setPipe("pipe-1", anyEnrolled);
-  setPipe("pipe-2", anyOnline);
-  setPipe("pipe-3", anyOnline);
-  setPipe("pipe-4", anyOnline);
-  setPipe("pipe-5", anyThreat || anyDefended, anyThreat);
-  setPipe("pipe-6", anyDefended, devices.some((d) => d.isolated));
-}
-
-function updateRealTable(devices) {
-  const tbody = document.getElementById("real-devices-tbody");
-  if (!devices.length) {
-    tbody.innerHTML = `<tr><td colspan="8" style="color:#94a3b8;text-align:center;padding:24px;">No real computers authorized yet. Use <strong>Authorize &amp; Install Agent</strong> on the right to enroll your first computer.</td></tr>`;
-    return;
-  }
-
-  tbody.innerHTML = devices
-    .map((d) => {
-      const tel = d.telemetry || {};
-      const selected = d.device_id === state.selectedRealId ? "selected" : "";
-      const onlineDot = d.online ? "🟢" : "⚪";
-      return `
-        <tr class="${selected}" onclick="selectRealDevice('${d.device_id}')">
-          <td><strong>${onlineDot} ${d.label}</strong><div style="font-size:10px;color:#94a3b8;">${d.role}</div></td>
-          <td>${d.hostname}<div style="font-size:10px;color:#94a3b8;">${d.ip} · ${d.os}</div></td>
-          <td>${d.cpu_pct}% / ${d.ram_pct}%</td>
-          <td>${tel.outbound_mbps || 0} MB/s · ${tel.external_connections || 0} ext</td>
-          <td><strong>${d.risk_score}/100</strong></td>
-          <td><span class="status-pill st-${d.status}">${d.status}</span></td>
-          <td style="font-size:10px;">${d.enforcement_state}</td>
-          <td onclick="event.stopPropagation()">
-            ${!d.isolated ? `<button class="btn btn-isolate btn-sm" onclick="realAction('${d.device_id}', 'ISOLATE')">Isolate</button>` : `<button class="btn btn-resolve btn-sm" onclick="realAction('${d.device_id}', 'RESOLVE')">Resolve</button>`}
-            <button class="btn btn-ghost btn-sm" onclick="revokeRealDevice('${d.device_id}')" title="Revoke authorization">✕</button>
-          </td>
-        </tr>`;
-    })
-    .join("");
-}
-
-function updateRealInspector(devices) {
-  const box = document.getElementById("real-inspector");
-  const tag = document.getElementById("real-insp-tag");
-  const dev = devices.find((d) => d.device_id === state.selectedRealId) || devices[0];
-
-  if (!dev) {
-    tag.textContent = "Select Host";
-    box.innerHTML = `<div style="color:#94a3b8;font-size:12px;">Enroll and connect an authorized computer to inspect live CPU, sockets, AI risk breakdown, and trigger defense actions.</div>`;
-    return;
-  }
-
-  tag.textContent = dev.online ? "ONLINE" : "OFFLINE";
-  tag.className = `mini-tag ${dev.online ? "safe" : ""}`;
-
-  const tel = dev.telemetry || {};
-  const riskColor = dev.risk_score >= 75 ? "#f87171" : dev.risk_score >= 45 ? "#fbbf24" : "#2dd4bf";
-  const contribHtml = renderContributionBars(dev.contributions);
-  const reasonsHtml =
-    dev.reasons && dev.reasons.length
-      ? `<ul class="reasons-list">${dev.reasons.map((r) => `<li>${r}</li>`).join("")}</ul>`
-      : `<div style="color:#94a3b8;font-size:11px;margin:6px 0 8px;">No host anomalies detected by Isolation Forest.</div>`;
-
-  const ips = (dev.remote_ips || []).length
-    ? `<div style="font-size:10.5px;color:#94a3b8;margin-bottom:8px;">External Peers: <code>${dev.remote_ips.slice(0, 5).join(", ")}</code></div>`
-    : "";
-
-  box.innerHTML = `
-    <div class="insp-top">
-      <div>
-        <div style="font-weight:700;font-size:14px;">${dev.label}</div>
-        <div style="color:#94a3b8;font-size:11px;">${dev.hostname} · ${dev.ip}</div>
-      </div>
-      <div class="risk-badge" style="color:${riskColor};">Risk ${dev.risk_score}/100</div>
-    </div>
-    <div class="insp-grid">
-      <div class="insp-metric"><span>Outbound / Inbound</span><strong>${tel.outbound_mbps || 0} / ${tel.inbound_mbps || 0} MB/s</strong></div>
-      <div class="insp-metric"><span>External Sockets</span><strong>${tel.external_connections || 0} active</strong></div>
-      <div class="insp-metric"><span>Failed Logins</span><strong>${tel.failed_logins || 0}</strong></div>
-      <div class="insp-metric"><span>Enforcement</span><strong style="font-size:10.5px;">${dev.enforcement_state}</strong></div>
-    </div>
-    ${ips}
-    ${contribHtml}
-    <div style="font-size:11px;font-weight:700;color:#94a3b8;">AI EXPLAINABILITY</div>
-    ${reasonsHtml}
-    <div class="insp-actions">
-      ${!dev.isolated ? `<button class="btn btn-isolate" onclick="realAction('${dev.device_id}', 'ISOLATE')">🛡️ Isolate Host</button>` : ""}
-      ${dev.isolated || dev.status !== "safe" ? `<button class="btn btn-resolve" onclick="realAction('${dev.device_id}', 'RESOLVE')">✅ Resolve &amp; Restore</button>` : ""}
-    </div>
-  `;
-}
-
-function updateRealFeed(events) {
-  const feed = document.getElementById("real-event-feed");
-  document.getElementById("real-event-count").textContent = `${events.length} events`;
-  feed.innerHTML = events
-    .slice(0, 20)
-    .map(
-      (ev) => `
-      <div class="event-item sev-${ev.severity}">
-        <span class="event-time">${ev.time}</span>
-        <span>${ev.message}</span>
-      </div>`
-    )
-    .join("");
-}
-
-function renderRealTopology() {
-  const w = realCanvas.width;
-  const h = realCanvas.height;
-  if (!w || !h) return;
-
-  realCtx.clearRect(0, 0, w, h);
-  const cx = w / 2;
-  const cy = h / 2;
-
-  // Concentric radar rings
-  realCtx.save();
-  [65, 115].forEach((rad) => {
-    realCtx.strokeStyle = "rgba(59, 130, 246, 0.14)";
-    realCtx.setLineDash([4, 6]);
-    realCtx.beginPath();
-    realCtx.arc(cx, cy, rad, 0, Math.PI * 2);
-    realCtx.stroke();
-  });
-  realCtx.setLineDash([]);
-
-  const devices = (state.realData && state.realData.devices) || [];
-  const radius = Math.min(w, h) * 0.34;
-
-  // Draw links & nodes for enrolled real computers
-  devices.forEach((dev, i) => {
-    const ang = -Math.PI / 2 + (2 * Math.PI * i) / Math.max(devices.length, 1);
-    const dx = cx + radius * Math.cos(ang);
-    const dy = cy + radius * Math.sin(ang);
-
-    realCtx.save();
-    if (dev.isolated) {
-      realCtx.strokeStyle = "rgba(239, 68, 68, 0.9)";
-      realCtx.lineWidth = 2.2;
-      realCtx.setLineDash([6, 6]);
-    } else if (dev.status === "compromised") {
-      realCtx.strokeStyle = "rgba(239, 68, 68, 0.95)";
-      realCtx.lineWidth = 2.8;
-    } else if (dev.online) {
-      realCtx.strokeStyle = "rgba(45, 212, 191, 0.72)";
-      realCtx.lineWidth = 2;
-    } else {
-      realCtx.strokeStyle = "rgba(148, 163, 184, 0.25)";
-      realCtx.lineWidth = 1.2;
-    }
-    realCtx.beginPath();
-    realCtx.moveTo(cx, cy);
-    realCtx.lineTo(dx, dy);
-    realCtx.stroke();
-    realCtx.setLineDash([]);
-
-    // Moving heartbeat particle
-    if (dev.online && !dev.isolated) {
-      const p = (state.animPhase * 0.9 + i * 0.2) % 1;
-      const px = dx + (cx - dx) * p;
-      const py = dy + (cy - dy) * p;
-      realCtx.fillStyle = dev.status === "compromised" ? "#fca5a5" : "#5eead4";
-      realCtx.beginPath();
-      realCtx.arc(px, py, 3, 0, Math.PI * 2);
-      realCtx.fill();
-    } else if (dev.isolated) {
-      const mx = (cx + dx) / 2;
-      const my = (cy + dy) / 2;
-      realCtx.fillStyle = "#7f1d1d";
-      realCtx.strokeStyle = "#ef4444";
-      realCtx.beginPath();
-      realCtx.roundRect(mx - 28, my - 9, 56, 18, 5);
-      realCtx.fill();
-      realCtx.stroke();
-      realCtx.fillStyle = "#fecaca";
-      realCtx.font = "bold 9px Segoe UI";
-      realCtx.textAlign = "center";
-      realCtx.fillText("ISOLATED", mx, my + 3);
-    }
-
-    // Device Circle
-    const fill =
-      dev.status === "compromised"
-        ? "#ef4444"
-        : dev.isolated
-        ? "#7e22ce"
-        : dev.status === "suspicious"
-        ? "#f59e0b"
-        : dev.online
-        ? "#1fd6bf"
-        : "#475569";
-
-    if (dev.status === "compromised") {
-      realCtx.strokeStyle = "rgba(239, 68, 68, 0.75)";
-      realCtx.lineWidth = 2.5;
-      realCtx.beginPath();
-      realCtx.arc(dx, dy, 19 + Math.sin(state.animPhase * 4) * 3, 0, Math.PI * 2);
-      realCtx.stroke();
-    }
-
-    realCtx.fillStyle = fill;
-    realCtx.beginPath();
-    realCtx.arc(dx, dy, 15, 0, Math.PI * 2);
-    realCtx.fill();
-    realCtx.strokeStyle = dev.device_id === state.selectedRealId ? "#ffffff" : "rgba(255,255,255,0.4)";
-    realCtx.lineWidth = dev.device_id === state.selectedRealId ? 2.5 : 1.5;
-    realCtx.stroke();
-
-    realCtx.fillStyle = "#e2e8f0";
-    realCtx.font = "bold 11px Segoe UI";
-    realCtx.textAlign = "center";
-    realCtx.fillText(`${dev.label} (${dev.risk_score})`, dx, dy + 28);
-    realCtx.restore();
-  });
-
-  // Central Server Hub Node
-  realCtx.fillStyle = state.realServerOnline ? "#2563eb" : "#64748b";
-  realCtx.shadowColor = "rgba(59, 130, 246, 0.55)";
-  realCtx.shadowBlur = 16;
-  realCtx.beginPath();
-  realCtx.arc(cx, cy, 22, 0, Math.PI * 2);
-  realCtx.fill();
-  realCtx.shadowBlur = 0;
-  realCtx.strokeStyle = "#93c5fd";
-  realCtx.lineWidth = 2;
-  realCtx.stroke();
-
-  realCtx.fillStyle = "#ffffff";
-  realCtx.font = "bold 11px Segoe UI";
-  realCtx.textAlign = "center";
-  realCtx.fillText("Doomsday Central Server", cx, cy + 35);
-  realCtx.restore();
-}
-
-window.selectRealDevice = (deviceId) => {
-  state.selectedRealId = deviceId;
-  if (state.realData) applyRealState(state.realData);
-};
-
-window.realAction = async (deviceId, action) => {
-  const base = state.realServerUrl;
-  const res = await fetch(`${base}/api/real/action`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ device_id: deviceId, action }),
-  });
-  const data = await res.json();
-  state.realData = data;
-  applyRealState(data);
-};
-
-window.revokeRealDevice = async (deviceId) => {
-  const base = state.realServerUrl;
-  const res = await fetch(`${base}/api/real/revoke`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ device_id: deviceId }),
-  });
-  const data = await res.json();
-  state.realData = data;
-  if (state.selectedRealId === deviceId) state.selectedRealId = null;
-  applyRealState(data);
-};
-
-/* ---------------- Canvas Interactions (Simulated) ---------------- */
-
-function findNodeAtScreen(sx, sy) {
-  if (!state.data) return null;
-  const w = screenToWorld(sx, sy);
-  let best = null;
-  let bestDist = Infinity;
-  for (const n of state.data.nodes) {
-    if (state.scopeFilter === "project-core" && !n.is_project_core) continue;
-    const r = getNodeRadius(n) + 6;
-    const d = Math.hypot(n.x - w.x, n.y - w.y);
-    if (d <= r && d < bestDist) {
-      best = n;
-      bestDist = d;
-    }
-  }
-  return best;
-}
-
-canvas.addEventListener("mousedown", (e) => {
-  const rect = canvas.getBoundingClientRect();
-  const sx = e.clientX - rect.left;
-  const sy = e.clientY - rect.top;
-  const hit = findNodeAtScreen(sx, sy);
-  if (hit) {
-    state.selectedNodeId = hit.id;
-    updateInspector(state.data);
-    updateHubClusterList(state.data);
-    return;
-  }
-  state.dragging = true;
-  state.dragStart = { x: e.clientX - state.targetCamera.x, y: e.clientY - state.targetCamera.y };
-});
-
-window.addEventListener("mousemove", (e) => {
-  if (state.activeSection !== "simulated") return;
-  if (state.dragging) {
-    state.targetCamera.x = e.clientX - state.dragStart.x;
-    state.targetCamera.y = e.clientY - state.dragStart.y;
-    state.camera.x = state.targetCamera.x;
-    state.camera.y = state.targetCamera.y;
-    return;
-  }
-  const rect = canvas.getBoundingClientRect();
-  const sx = e.clientX - rect.left;
-  const sy = e.clientY - rect.top;
-  if (sx < 0 || sy < 0 || sx > rect.width || sy > rect.height) {
-    tooltip.classList.add("hidden");
-    return;
-  }
-  const hit = findNodeAtScreen(sx, sy);
-  state.hoveredNodeId = hit ? hit.id : null;
-  if (hit) {
-    tooltip.classList.remove("hidden");
-    tooltip.style.left = `${Math.min(sx + 14, rect.width - 230)}px`;
-    tooltip.style.top = `${Math.max(sy - 10, 10)}px`;
-    tooltip.innerHTML = `
-      <strong>${hit.label}</strong> (${hit.ip})<br/>
-      Status: <strong>${hit.status.toUpperCase()}</strong> · Risk: <strong>${hit.risk_score}/100</strong><br/>
-      File Traffic: ${hit.telemetry.file_req_per_min} req/min · ${hit.telemetry.outbound_mbps} MB/s
-    `;
-  } else {
-    tooltip.classList.add("hidden");
-  }
-});
-
-window.addEventListener("mouseup", () => {
-  state.dragging = false;
-});
-
-canvas.addEventListener(
-  "wheel",
-  (e) => {
-    e.preventDefault();
-    const rect = canvas.getBoundingClientRect();
-    const sx = e.clientX - rect.left;
-    const sy = e.clientY - rect.top;
-    const factor = e.deltaY < 0 ? 1.12 : 0.89;
-    const newScale = Math.max(0.45, Math.min(3.5, state.targetCamera.scale * factor));
-    const ratio = newScale / state.targetCamera.scale;
-    state.targetCamera.x = sx - (sx - state.targetCamera.x) * ratio;
-    state.targetCamera.y = sy - (sy - state.targetCamera.y) * ratio;
-    state.targetCamera.scale = newScale;
-  },
-  { passive: false }
-);
-
-/* ---------------- Event Bindings ---------------- */
-
-window.isolateNode = (id) => apiPost("/api/isolate", { node_id: id });
-window.restoreNode = (id) => apiPost("/api/restore", { node_id: id });
-window.resolveNode = (id) => apiPost("/api/resolve", { node_id: id });
-window.runRemediationPlaybook = runRemediationPlaybook;
-window.openReportModal = openReportModal;
-
-document.getElementById("tab-sim-mode").onclick = () => switchSection("simulated");
-document.getElementById("tab-real-mode").onclick = () => switchSection("real");
-document.getElementById("subtab-real-agents").onclick = () => switchRealSubView("agents");
-document.getElementById("subtab-real-hub").onclick = () => switchRealSubView("hub");
-
-document.getElementById("btn-sim-attack").onclick = () => {
-  const scenario = document.getElementById("attack-scenario-select").value || "exfiltration";
-  state.selectedNodeId =
-    scenario === "bruteforce" ? "dev-internet-a" : scenario === "ddos" ? "core-hub-a" : "device-4";
-  apiPost("/api/simulate/attack", { scenario });
-};
-document.getElementById("btn-isolate-d4").onclick = () => {
-  const tid = (state.data && state.data.active_target_id) || "device-4";
-  apiPost("/api/isolate", { node_id: tid });
-};
-document.getElementById("btn-resolve-d4").onclick = () => {
-  const tid = (state.data && state.data.active_target_id) || "device-4";
-  runRemediationPlaybook(tid);
-};
-document.getElementById("btn-random-attack").onclick = () => apiPost("/api/simulate/random-attack");
-document.getElementById("btn-reset").onclick = () => apiPost("/api/reset");
-
-document.getElementById("btn-open-report").onclick = openReportModal;
-document.getElementById("btn-close-report").onclick = closeReportModal;
-document.getElementById("modal-btn-close").onclick = closeReportModal;
-document.getElementById("modal-btn-export-json").onclick = exportReportJson;
-document.getElementById("modal-btn-print").onclick = () => window.print();
-document.getElementById("modal-btn-resolve").onclick = async () => {
-  const tid = (state.data && state.data.active_target_id) || "device-4";
-  await runRemediationPlaybook(tid);
-  openReportModal();
-};
-
-document.getElementById("toggle-auto-isolate").onchange = (e) => {
-  apiPost("/api/auto-isolate", { enabled: e.target.checked });
-};
-
-document.getElementById("btn-toggle-sidebar").onclick = () => {
-  const ws = document.getElementById("workspace");
-  const collapsed = ws.classList.toggle("sidebar-collapsed");
-  document.getElementById("btn-toggle-sidebar").textContent = collapsed ? "⇄ Show Panel" : "⇄ Hide Panel";
-  setTimeout(resizeCanvas, 220);
-};
-
-document.getElementById("view-full").onclick = () => {
-  state.viewMode = "full";
-  state.scopeFilter = "all";
-  document.getElementById("filter-scope").value = "all";
-  document.getElementById("view-full").classList.add("active");
-  document.getElementById("view-hub").classList.remove("active");
-  fitCameraToMode("full");
-};
-
-document.getElementById("view-hub").onclick = () => {
-  state.viewMode = "hub";
-  document.getElementById("view-hub").classList.add("active");
-  document.getElementById("view-full").classList.remove("active");
-  fitCameraToMode("hub");
-};
-
-document.getElementById("btn-zoom-in").onclick = () => {
-  state.targetCamera.scale = Math.min(3.5, state.targetCamera.scale * 1.2);
-};
-document.getElementById("btn-zoom-out").onclick = () => {
-  state.targetCamera.scale = Math.max(0.45, state.targetCamera.scale * 0.82);
-};
-document.getElementById("btn-zoom-fit").onclick = () => fitCameraToMode(state.viewMode);
-
-document.getElementById("btn-apply-filter").onclick = () => {
-  state.minRiskFilter = parseInt(document.getElementById("filter-risk").value, 10) || 0;
-  state.scopeFilter = document.getElementById("filter-scope").value;
-  if (state.scopeFilter === "project-core") fitCameraToMode("hub");
-};
-
-// Real Devices Event Bindings
-document.getElementById("real-server-url").value = state.realServerUrl;
-document.getElementById("real-server-url").onchange = () => pollRealState();
-
-document.getElementById("btn-open-enroll").onclick = () => {
-  document.getElementById("enroll-name").focus();
-};
-
-document.getElementById("toggle-real-autodefend").onchange = async (e) => {
-  try {
-    const res = await fetch(`${state.realServerUrl}/api/real/auto-defend`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ enabled: e.target.checked }),
-    });
     const data = await res.json();
-    state.realData = data;
-    applyRealState(data);
-  } catch (err) {
-    // Ignore when server offline
-  }
-};
-
-document.getElementById("enroll-form").onsubmit = async (e) => {
-  e.preventDefault();
-  const name = document.getElementById("enroll-name").value.trim();
-  const role = document.getElementById("enroll-role").value;
-  const autoIso = document.getElementById("enroll-auto-iso").checked;
-  const base = (document.getElementById("real-server-url").value || state.realServerUrl).trim().replace(/\/+$/, "");
-
-  try {
-    const res = await fetch(`${base}/api/real/enroll`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, role, auto_isolate: autoIso, server_url: base }),
-    });
-    const out = await res.json();
-    state.lastEnrollCommands = out;
-    state.selectedRealId = out.device_id;
-    document.getElementById("enroll-cmd-normal").textContent = out.install_command;
-    document.getElementById("enroll-output").classList.remove("hidden");
-    document.getElementById("enroll-name").value = "";
-    if (out.state) {
-      state.realData = out.state;
-      applyRealState(out.state);
-    }
-  } catch (err) {
-    showToast(
-      {
-        title: "Central Server Unreachable",
-        message: `Start "python server.py" locally at ${base} to authorize and enroll real computers.`,
-        severity: "critical",
-      },
-      false
-    );
-  }
-};
-
-document.getElementById("btn-copy-cmd").onclick = () => {
-  if (state.lastEnrollCommands) {
-    navigator.clipboard?.writeText(state.lastEnrollCommands.install_command);
-  }
-};
-document.getElementById("btn-copy-test-cmd").onclick = () => {
-  if (state.lastEnrollCommands) {
-    navigator.clipboard?.writeText(state.lastEnrollCommands.test_anomaly_command);
-  }
-};
-document.getElementById("btn-use-in-hub").onclick = () => {
-  if (state.lastEnrollCommands) {
-    setHubCredentials(state.lastEnrollCommands.device_id, state.lastEnrollCommands.token);
-    switchSection("real");
-    switchRealSubView("hub");
-    verifyHubClearance();
-  }
-};
-
-/* ---------------- SECTION 3: Zero-Trust Project Hub (GitHub Vault) ---------------- */
-
-function loadHubCredentials() {
-  const savedId = localStorage.getItem("dd_hub_device_id") || "";
-  const savedTok = localStorage.getItem("dd_hub_device_token") || "";
-  document.getElementById("hub-device-id").value = savedId;
-  document.getElementById("hub-device-token").value = savedTok;
-}
-
-function setHubCredentials(devId, token) {
-  document.getElementById("hub-device-id").value = devId || "";
-  document.getElementById("hub-device-token").value = token || "";
-  localStorage.setItem("dd_hub_device_id", devId || "");
-  localStorage.setItem("dd_hub_device_token", token || "");
-}
-
-function getHubCredentials() {
-  const device_id = document.getElementById("hub-device-id").value.trim();
-  const token = document.getElementById("hub-device-token").value.trim();
-  localStorage.setItem("dd_hub_device_id", device_id);
-  localStorage.setItem("dd_hub_device_token", token);
-  return { device_id, token };
-}
-
-function showHubFeedback(msg, isError = false) {
-  const el = document.getElementById("hub-action-feedback");
-  el.textContent = msg;
-  el.className = `hub-feedback${isError ? " error" : ""}`;
-  el.classList.remove("hidden");
-}
-
-async function pollHubState() {
-  try {
-    const res = await fetch(`${state.realServerUrl}/api/hub/state`, { cache: "no-store" });
-    const ctype = res.headers.get("content-type") || "";
-    if (!res.ok || !ctype.includes("application/json")) return;
-    const hdata = await res.json();
-    state.hubData = hdata;
-    applyHubState(hdata);
-  } catch (err) {
-    // Offline fallback ignored unless user interacts
-  }
-}
-
-async function verifyHubClearance() {
-  const { device_id, token } = getHubCredentials();
-  const pill = document.getElementById("hub-gate-pill");
-  const desc = document.getElementById("hub-gate-desc");
-
-  if (!device_id || !token) {
-    pill.className = "stage-pill";
-    pill.textContent = "ZERO-TRUST GATE: VERIFY DEVICE";
-    desc.textContent = "Enter your enrolled Device ID and Agent Token while doomsday_agent.py is running.";
-    return false;
-  }
-
-  try {
-    const res = await fetch(`${state.realServerUrl}/api/hub/clearance`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ device_id, token }),
-    });
-    const out = await res.json();
-    state.hubCleared = !!out.ok;
-    pill.className = "stage-pill";
-    if (out.ok) {
-      pill.classList.add("stage-resolved");
-      pill.textContent = `CLEARED: ${out.device_label.toUpperCase()} (${out.risk_score}/100)`;
-      desc.textContent = `${out.message} You can safely push & pull project files.`;
-    } else {
-      pill.classList.add("stage-attack");
-      pill.textContent = `BLOCKED: ${out.code || "DENIED"}`;
-      desc.textContent = out.message || "Project Hub access denied.";
-    }
-    return !!out.ok;
-  } catch (err) {
-    pill.className = "stage-pill stage-attack";
-    pill.textContent = "CENTRAL SERVER OFFLINE";
-    desc.textContent = `Start "python server.py" at ${state.realServerUrl} to access Project Hub.`;
-    return false;
-  }
-}
-
-function applyHubState(hdata) {
-  if (!hdata || !hdata.repos) return;
-  const rep = hdata.report || {};
-
-  document.getElementById("hkpi-repos").textContent = rep.total_repos ?? hdata.repos.length;
-  document.getElementById("hkpi-files").textContent = rep.total_files ?? 0;
-  document.getElementById("hkpi-cleared").textContent = rep.safe_devices_count ?? 0;
-  document.getElementById("hkpi-blocked").textContent = rep.blocked_devices_count ?? 0;
-  document.getElementById("hkpi-quarantined").textContent = rep.quarantined_uploads ?? 0;
-
-  const hubBadge = document.getElementById("badge-hub-count");
-  hubBadge.textContent = rep.blocked_devices_count > 0 ? `${rep.blocked_devices_count} Blocked` : `${rep.total_files || 0} Files`;
-  hubBadge.classList.toggle("alert", (rep.blocked_devices_count || 0) > 0);
-
-  // Repo selector
-  const sel = document.getElementById("hub-repo-select");
-  const prev = state.activeRepo;
-  sel.innerHTML = hdata.repos
-    .map((r) => `<option value="${escapeHtml(r.name)}">${escapeHtml(r.name)} (${r.files.length} files)</option>`)
-    .join("");
-  if (hdata.repos.some((r) => r.name === prev)) sel.value = prev;
-  else if (hdata.repos.length) state.activeRepo = hdata.repos[0].name;
-  document.getElementById("hub-repo-tag").textContent = state.activeRepo;
-
-  // Files table
-  const activeRepoObj = hdata.repos.find((r) => r.name === state.activeRepo) || hdata.repos[0];
-  const tbody = document.getElementById("hub-files-tbody");
-  const files = activeRepoObj ? activeRepoObj.files : [];
-
-  if (!files.length) {
-    tbody.innerHTML = `<tr><td colspan="7" style="color:#94a3b8;text-align:center;padding:20px;">No files in this repository yet. Push your first file above!</td></tr>`;
-  } else {
-    tbody.innerHTML = files
-      .map(
-        (f) => `
-      <tr>
-        <td><strong>📄 ${escapeHtml(f.filename)}</strong></td>
-        <td><code>v${f.latest_version}</code></td>
-        <td>${escapeHtml(f.size_human)}</td>
-        <td><code>${escapeHtml(f.sha_short)}</code></td>
-        <td>${escapeHtml(f.uploaded_by)}</td>
-        <td style="max-width:190px;overflow:hidden;text-overflow:ellipsis;" title="${escapeHtml(f.commit_message)}">${escapeHtml(f.commit_message)}</td>
-        <td>
-          <button class="btn btn-report btn-sm" onclick="pullHubFile('${escapeHtml(f.filename)}')">⬇ Pull</button>
-          <button class="btn btn-secondary btn-sm" onclick="toggleHubVersions('${escapeHtml(f.filename)}')">🕒 (${f.versions.length})</button>
-        </td>
-      </tr>`
-      )
-      .join("");
-  }
-
-  // Version history drawer
-  const drawer = document.getElementById("hub-versions-drawer");
-  if (state.hubExpandedFile && files.some((x) => x.filename === state.hubExpandedFile)) {
-    const fObj = files.find((x) => x.filename === state.hubExpandedFile);
-    drawer.classList.remove("hidden");
-    drawer.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-        <strong style="font-size:12px;">Version History: ${escapeHtml(fObj.filename)}</strong>
-        <button class="btn btn-ghost btn-sm" onclick="toggleHubVersions(null)">✕</button>
-      </div>
-      ${fObj.versions
-        .map(
-          (v) => `
-        <div class="hub-ver-row">
-          <div><code>v${v.version}</code> · ${escapeHtml(v.size_human)} · <code>${escapeHtml(v.sha_short)}</code> · ${escapeHtml(v.uploaded_by)} · <em>${escapeHtml(v.commit_message)}</em></div>
-          <div style="display:flex;gap:5px;">
-            <button class="btn btn-secondary btn-sm" onclick="pullHubFile('${escapeHtml(fObj.filename)}', ${v.version})">⬇ v${v.version}</button>
-            ${v.version !== fObj.latest_version ? `<button class="btn btn-isolate btn-sm" onclick="rollbackHubFile('${escapeHtml(fObj.filename)}', ${v.version})">↺ Restore</button>` : ""}
-          </div>
-        </div>`
-        )
-        .join("")}
-    `;
-  } else {
-    drawer.classList.add("hidden");
-  }
-
-  // Zero-Trust Device Gate sidebar list
-  const gateList = document.getElementById("hub-device-gate-list");
-  const devs = (state.realData && state.realData.devices) || [];
-  document.getElementById("hub-cleared-tag").textContent = `${rep.safe_devices_count || 0} Cleared`;
-  if (!devs.length) {
-    gateList.innerHTML = `<div style="color:#94a3b8;font-size:11.5px;">No real devices authorized yet.</div>`;
-  } else {
-    gateList.innerHTML = devs
-      .map((d) => {
-        const cleared = d.online && d.status === "safe" && !d.isolated;
-        const badgeCls = cleared ? "st-safe" : d.isolated ? "st-isolated" : d.online ? "st-compromised" : "st-pending";
-        const badgeTxt = cleared ? "CLEARED" : d.isolated ? "BLOCKED (ISOLATED)" : d.online ? d.status.toUpperCase() : "OFFLINE";
-        return `
-          <div class="hub-dev-row" onclick="document.getElementById('hub-device-id').value='${escapeHtml(d.device_id)}';verifyHubClearance();">
-            <div class="dev-meta">
-              <span class="dev-name">${escapeHtml(d.label)} <code style="font-size:10px;color:#94a3b8;">(${escapeHtml(d.device_id)})</code></span>
-              <span class="dev-sub">${escapeHtml(d.ip)} · Risk ${d.risk_score}/100</span>
-            </div>
-            <span class="status-pill ${badgeCls}">${badgeTxt}</span>
-          </div>`;
-      })
-      .join("");
-  }
-
-  // Quarantined Uploads Shield
-  const qList = document.getElementById("hub-quarantine-list");
-  const qItems = hdata.quarantined || [];
-  document.getElementById("hub-q-tag").textContent = `${qItems.length} Blocked`;
-  if (!qItems.length) {
-    qList.innerHTML = `<div style="color:#94a3b8;font-size:11px;">No malicious uploads detected.</div>`;
-  } else {
-    qList.innerHTML = qItems
-      .slice(0, 8)
-      .map(
-        (q) => `
-      <div class="transfer-row tx-denied">
-        <div><strong>${escapeHtml(q.filename)}</strong> (${escapeHtml(q.device)})<div style="font-size:10px;color:#fca5a5;">${escapeHtml(q.reason)}</div></div>
-        <span class="tx-outcome" style="color:#fca5a5;">QUARANTINED</span>
-      </div>`
-      )
-      .join("");
-  }
-
-  // Hub Audit Log
-  const hFeed = document.getElementById("hub-event-feed");
-  const hEvs = hdata.events || [];
-  document.getElementById("hub-event-count").textContent = `${hEvs.length} events`;
-  hFeed.innerHTML = hEvs
-    .slice(0, 22)
-    .map(
-      (ev) => `
-    <div class="event-item sev-${ev.severity}">
-      <span class="event-time">${escapeHtml(ev.time)}</span>
-      <strong>${escapeHtml(ev.device)}</strong> · ${escapeHtml(ev.action)} <code>${escapeHtml(ev.file)}</code> → <strong>${escapeHtml(ev.outcome)}</strong>
-    </div>`
-    )
-    .join("");
-
-  // Keep clearance banner updated if credentials filled
-  if (document.getElementById("hub-device-id").value.trim() && document.getElementById("hub-device-token").value.trim()) {
-    verifyHubClearance();
-  }
-}
-
-function arrayBufferToBase64(buffer) {
-  const bytes = new Uint8Array(buffer);
-  let binary = "";
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
-  }
-  return btoa(binary);
-}
-
-document.getElementById("hub-repo-select").onchange = (e) => {
-  state.activeRepo = e.target.value;
-  state.hubExpandedFile = null;
-  if (state.hubData) applyHubState(state.hubData);
-};
-
-document.getElementById("hub-create-repo-form").onsubmit = async (e) => {
-  e.preventDefault();
-  const name = document.getElementById("hub-new-repo-name").value.trim();
-  if (!name) return;
-  try {
-    const res = await fetch(`${state.realServerUrl}/api/hub/repos`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name }),
-    });
-    const out = await res.json();
-    if (out.ok && out.state) {
-      state.activeRepo = out.repo;
-      state.hubData = out.state;
-      document.getElementById("hub-new-repo-name").value = "";
-      applyHubState(out.state);
-      showHubFeedback(`Repository '${out.repo}' ready.`, false);
-    }
-  } catch (err) {
-    showHubFeedback("Cannot reach Central Server to create repository.", true);
-  }
-};
-
-document.getElementById("btn-hub-verify").onclick = () => verifyHubClearance();
-
-document.getElementById("hub-push-form").onsubmit = async (e) => {
-  e.preventDefault();
-  const { device_id, token } = getHubCredentials();
-  if (!device_id || !token) {
-    showHubFeedback("Enter your Device ID and Agent Token first.", true);
-    return;
-  }
-
-  const fileInput = document.getElementById("hub-file-input");
-  const quickName = document.getElementById("hub-quick-filename").value.trim();
-  const quickBody = document.getElementById("hub-quick-content").value;
-  const commitMsg = document.getElementById("hub-commit-msg").value.trim() || "Push file";
-
-  let filename = "";
-  let contentB64 = "";
-
-  if (fileInput.files && fileInput.files.length > 0) {
-    const file = fileInput.files[0];
-    filename = file.name;
-    const buf = await file.arrayBuffer();
-    contentB64 = arrayBufferToBase64(buf);
-  } else if (quickName) {
-    filename = quickName;
-    const enc = new TextEncoder().encode(quickBody);
-    contentB64 = arrayBufferToBase64(enc.buffer);
-  } else {
-    showHubFeedback("Choose a file from disk OR enter a quick filename & content.", true);
-    return;
-  }
-
-  try {
-    const res = await fetch(`${state.realServerUrl}/api/hub/push`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        device_id,
-        token,
-        repo: state.activeRepo,
-        filename,
-        commit_message: commitMsg,
-        content_b64: contentB64,
-      }),
-    });
-    const out = await res.json();
-    if (out.state) {
-      state.hubData = out.state;
-      applyHubState(out.state);
-    }
-    if (!res.ok || !out.ok) {
-      showHubFeedback(out.error || "Push denied by Project Hub Security Gate.", true);
-    } else {
-      fileInput.value = "";
-      document.getElementById("hub-quick-filename").value = "";
-      document.getElementById("hub-quick-content").value = "";
-      document.getElementById("hub-commit-msg").value = "";
-      showHubFeedback(`Pushed '${filename}' v${out.version.version} (SHA-256 ${out.version.sha_short}, CLEAN).`, false);
-    }
-    pollRealState();
-  } catch (err) {
-    showHubFeedback("Central Server unreachable.", true);
-  }
-};
-
-window.pullHubFile = async (filename, version = null) => {
-  const { device_id, token } = getHubCredentials();
-  if (!device_id || !token) {
-    showHubFeedback("Enter your Device ID and Agent Token first to pull files.", true);
-    return;
-  }
-  const params = new URLSearchParams({
-    device_id,
-    token,
-    repo: state.activeRepo,
-    file: filename,
-  });
-  if (version) params.set("version", String(version));
-
-  try {
-    const res = await fetch(`${state.realServerUrl}/api/hub/download?${params.toString()}`, { cache: "no-store" });
     if (!res.ok) {
-      const errData = await res.json().catch(() => ({ error: "Access denied" }));
-      showHubFeedback(errData.error || `Download blocked (${res.status})`, true);
-      pollHubState();
-      pollRealState();
+      const err = new Error(data.error || data.message || `HTTP ${res.status}`);
+      err.status = res.status;
+      err.data = data;
+      throw err;
+    }
+    return data;
+  }
+
+  async function apiPost(path, body = {}) {
+    if (state.staticMode && !path.startsWith("/api/real") && !path.startsWith("/api/hub")) {
+      return state.clientSim.handlePost(path, body);
+    }
+    const res = await fetch(apiUrl(path), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const ct = res.headers.get("content-type") || "";
+    const data = ct.includes("application/json") ? await res.json() : {};
+    if (!res.ok) {
+      const err = new Error(data.error || data.message || `HTTP ${res.status}`);
+      err.status = res.status;
+      err.data = data;
+      throw err;
+    }
+    return data;
+  }
+
+  function nodeMap(simState) {
+    const map = {};
+    (simState?.nodes || []).forEach((n) => {
+      map[n.id] = n;
+    });
+    return map;
+  }
+
+  function targetNode(simState) {
+    if (!simState) return null;
+    const map = nodeMap(simState);
+    return map[simState.active_target_id] || map["device-4"] || simState.nodes[0] || null;
+  }
+
+  function copyText(text, btn) {
+    if (!navigator.clipboard) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+    } else {
+      navigator.clipboard.writeText(text).catch(() => {});
+    }
+    if (btn) {
+      const orig = btn.textContent;
+      btn.textContent = "Copied";
+      setTimeout(() => (btn.textContent = orig), 1400);
+    }
+  }
+
+  function fileToBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const res = String(reader.result || "");
+        const idx = res.indexOf(",");
+        resolve(idx >= 0 ? res.slice(idx + 1) : res);
+      };
+      reader.onerror = () => reject(reader.error || new Error("Read failed"));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Notifications / Toasts & Alerts Drawer
+  // ---------------------------------------------------------------------------
+  function pushToast(title, message, severity = "info", actions = []) {
+    const root = $("toast-root");
+    if (!root) return;
+    // Keep at most 1 compact bottom-center toast so UI buttons & tables are never covered
+    while (root.children.length >= 1) {
+      root.removeChild(root.firstElementChild);
+    }
+    const el = document.createElement("div");
+    el.className = `toast sev-${severity}`;
+    el.innerHTML = `
+      <div class="toast-top">
+        <strong>${esc(title)}</strong>
+        <button class="btn btn-xs btn-ghost" aria-label="Dismiss">✕</button>
+      </div>
+      <p>${esc(message)}</p>
+      ${actions.length ? `<div class="toast-actions"></div>` : ""}
+    `;
+    el.querySelector("button").addEventListener("click", () => el.remove());
+    if (actions.length) {
+      const bar = el.querySelector(".toast-actions");
+      actions.forEach((a) => {
+        const b = document.createElement("button");
+        b.className = `btn btn-xs ${a.cls || "btn-secondary"}`;
+        b.textContent = a.label;
+        b.addEventListener("click", () => {
+          a.onClick();
+          el.remove();
+        });
+        bar.appendChild(b);
+      });
+    }
+    root.appendChild(el);
+    setTimeout(() => {
+      if (el.parentElement) el.remove();
+    }, 5200);
+  }
+
+  function recordAlert(item, showToastNow) {
+    state.alerts.unshift(item);
+    if (state.alerts.length > 40) state.alerts.length = 40;
+    if (showToastNow) {
+      state.unreadAlerts += 1;
+      const actions = [];
+      if (item.source === "lab" && item.nodeId) {
+        actions.push({
+          label: "Inspect",
+          cls: "btn-secondary",
+          onClick: () => {
+            state.selectedNodeId = item.nodeId;
+            switchView("lab");
+          },
+        });
+        if (item.action === "isolate_prompt") {
+          actions.push({
+            label: "Isolate",
+            cls: "btn-danger",
+            onClick: () => doIsolate(item.nodeId),
+          });
+        } else if (item.action === "isolated" || item.action === "view_report") {
+          actions.push({
+            label: "Report",
+            cls: "btn-primary",
+            onClick: () => {
+              state.reportMode = "sim";
+              switchView("reports");
+            },
+          });
+        }
+      }
+      if (item.source === "fleet" && item.deviceId) {
+        actions.push({
+          label: "Inspect",
+          cls: "btn-secondary",
+          onClick: () => openDeviceDrawer(item.deviceId),
+        });
+      }
+      pushToast(item.title, item.message, item.severity, actions);
+    }
+    renderAlertBadgeAndDrawer();
+  }
+
+  function ingestSimNotifications(notifs = []) {
+    if (!state.simAlertsBooted) {
+      notifs.forEach((n) => state.seenSimSeqs.add(n.seq ?? `${n.time}-${n.title}`));
+      state.simAlertsBooted = true;
       return;
     }
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
-    showHubFeedback(`Pulled '${filename}' cleanly from '${state.activeRepo}'.`, false);
-    pollHubState();
-  } catch (err) {
-    showHubFeedback("Central Server unreachable.", true);
-  }
-};
-
-window.toggleHubVersions = (filename) => {
-  state.hubExpandedFile = state.hubExpandedFile === filename ? null : filename;
-  if (state.hubData) applyHubState(state.hubData);
-};
-
-window.rollbackHubFile = async (filename, version) => {
-  const { device_id, token } = getHubCredentials();
-  try {
-    const res = await fetch(`${state.realServerUrl}/api/hub/rollback`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ device_id, token, repo: state.activeRepo, filename, version }),
+    notifs.forEach((n) => {
+      const key = n.seq ?? `${n.time}-${n.title}`;
+      if (state.seenSimSeqs.has(key)) return;
+      state.seenSimSeqs.add(key);
+      recordAlert(
+        {
+          id: `sim-${key}`,
+          source: "lab",
+          time: n.time || "",
+          title: n.title || "Simulation Alert",
+          message: n.message || "",
+          severity: n.severity || "info",
+          nodeId: n.node_id || state.sim?.active_target_id || "device-4",
+          action: n.action || "",
+        },
+        true
+      );
     });
-    const out = await res.json();
-    if (out.state) {
-      state.hubData = out.state;
-      applyHubState(out.state);
+  }
+
+  function ingestRealNotifications(notifs = []) {
+    if (!state.realAlertsBooted) {
+      notifs.forEach((n) => state.seenRealSeqs.add(n.seq ?? `${n.time}-${n.title}`));
+      state.realAlertsBooted = true;
+      return;
     }
-    if (!res.ok || !out.ok) {
-      showHubFeedback(out.error || "Rollback denied.", true);
+    notifs.forEach((n) => {
+      const key = n.seq ?? `${n.time}-${n.title}`;
+      if (state.seenRealSeqs.has(key)) return;
+      state.seenRealSeqs.add(key);
+      recordAlert(
+        {
+          id: `real-${key}`,
+          source: "fleet",
+          time: n.time || "",
+          title: n.title || "Live Fleet Alert",
+          message: n.message || "",
+          severity: n.severity || "warning",
+          deviceId: n.device_id || "",
+          action: n.action || "",
+        },
+        true
+      );
+    });
+  }
+
+  function renderAlertBadgeAndDrawer() {
+    const badge = $("alert-count");
+    if (badge) {
+      badge.textContent = String(state.unreadAlerts);
+      badge.classList.toggle("hidden", state.unreadAlerts <= 0);
+    }
+    const list = $("alerts-list");
+    if (!list) return;
+    if (!state.alerts.length) {
+      list.innerHTML = `<div class="muted-sm" style="text-align:center;padding:36px 12px;">No new alerts in this session. Trigger a simulation or enroll a computer to see live notifications here.</div>`;
+      return;
+    }
+    list.innerHTML = state.alerts
+      .map(
+        (a) => `
+      <div class="alert-card sev-${esc(a.severity)}">
+        <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;">
+          <strong>${esc(a.title)}</strong>
+          <span class="mono-sm">${esc(a.time)}</span>
+        </div>
+        <p>${esc(a.message)}</p>
+        <div style="display:flex;gap:6px;align-items:center;margin-top:4px;">
+          <span class="pill pill-slate">${a.source === "lab" ? "Threat Lab" : "Live Fleet"}</span>
+        </div>
+      </div>`
+      )
+      .join("");
+  }
+
+  // ---------------------------------------------------------------------------
+  // Navigation & Overlays
+  // ---------------------------------------------------------------------------
+  function switchView(viewName) {
+    if (!VIEW_META[viewName]) return;
+    state.activeView = viewName;
+    document.querySelectorAll(".view").forEach((el) => {
+      el.classList.toggle("active", el.dataset.view === viewName);
+    });
+    document.querySelectorAll(".nav-item").forEach((el) => {
+      el.classList.toggle("active", el.dataset.view === viewName);
+    });
+    const meta = VIEW_META[viewName];
+    $("topbar-title").textContent = meta.title;
+    $("topbar-crumb").textContent = meta.crumb;
+    $("topbar-cta").textContent = meta.cta;
+    closeMobileSidebar();
+
+    // Redraw canvases cleanly when entering lab
+    if (viewName === "lab") {
+      requestAnimationFrame(() => {
+        renderTelemetryChart();
+        if (state.lens === "matrix") {
+          fitClusterMatrix();
+          renderClusterMatrix();
+        }
+      });
+    }
+    if (viewName === "reports") {
+      renderReportsView();
+    }
+    if (viewName === "activity") {
+      renderActivityView();
+    }
+  }
+
+  function handleTopbarCta() {
+    switch (state.activeView) {
+      case "overview":
+        switchView("lab");
+        break;
+      case "lab":
+        doAttack($("lab-scenario-select").value);
+        break;
+      case "fleet":
+        openEnrollModal();
+        break;
+      case "vault":
+        openPushModal();
+        break;
+      case "activity":
+        switchView("reports");
+        break;
+      case "reports":
+        window.print();
+        break;
+    }
+  }
+
+  function openMobileSidebar() {
+    $("sidebar").classList.add("open");
+    $("sidebar-backdrop").classList.add("show");
+  }
+
+  function closeMobileSidebar() {
+    $("sidebar").classList.remove("open");
+    $("sidebar-backdrop").classList.remove("show");
+  }
+
+  function openModal(id) {
+    const el = $(id);
+    if (el) el.classList.remove("hidden");
+  }
+
+  function closeModal(id) {
+    const el = $(id);
+    if (el) el.classList.add("hidden");
+  }
+
+  function setDrawer(drawerId, backdropId, show) {
+    $(drawerId).classList.toggle("hidden", !show);
+    $(backdropId).classList.toggle("hidden", !show);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Backend Actions (Threat Lab)
+  // ---------------------------------------------------------------------------
+  async function doAttack(scenario = "exfiltration") {
+    try {
+      const next = await apiPost("/api/simulate/attack", { scenario });
+      applySimState(next);
+      const tgt = targetNode(next);
+      if (tgt) state.selectedNodeId = tgt.id;
+      renderAll();
+    } catch (e) {
+      pushToast("Simulation Error", e.message, "critical");
+    }
+  }
+
+  async function doRandomAttack() {
+    try {
+      const next = await apiPost("/api/simulate/random-attack", {});
+      applySimState(next);
+      const tgt = targetNode(next);
+      if (tgt) state.selectedNodeId = tgt.id;
+      renderAll();
+    } catch (e) {
+      pushToast("Simulation Error", e.message, "critical");
+    }
+  }
+
+  async function doIsolate(nodeId) {
+    try {
+      const next = await apiPost("/api/isolate", { node_id: nodeId });
+      applySimState(next);
+      renderAll();
+    } catch (e) {
+      pushToast("Isolate Failed", e.message, "critical");
+    }
+  }
+
+  async function doRestore(nodeId) {
+    try {
+      const next = await apiPost("/api/restore", { node_id: nodeId });
+      applySimState(next);
+      renderAll();
+    } catch (e) {
+      pushToast("Restore Failed", e.message, "critical");
+    }
+  }
+
+  async function doReset() {
+    if (state.demoTimer) {
+      clearTimeout(state.demoTimer);
+      state.demoTimer = null;
+    }
+    try {
+      const next = await apiPost("/api/reset", {});
+      applySimState(next);
+      state.selectedNodeId = "device-4";
+      renderAll();
+      pushToast("Baseline Restored", "All 133 nodes returned to healthy telemetry.", "success");
+    } catch (e) {
+      pushToast("Reset Failed", e.message, "critical");
+    }
+  }
+
+  async function doResolveWithPlaybook(nodeId) {
+    const map = nodeMap(state.sim);
+    const node = map[nodeId] || targetNode(state.sim);
+    $("playbook-sub").textContent = `Running 3-step automated containment & recovery on ${node ? node.label : nodeId}`;
+    const steps = Array.from(document.querySelectorAll("#playbook-steps .pb-step"));
+    steps.forEach((s) => s.classList.remove("running", "done"));
+    $("btn-playbook-done").classList.add("hidden");
+    openModal("modal-playbook");
+
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    for (let i = 0; i < steps.length; i++) {
+      steps[i].classList.add("running");
+      await wait(650);
+      if (i === 2) {
+        try {
+          const next = await apiPost("/api/resolve", { node_id: nodeId });
+          applySimState(next);
+          renderAll();
+        } catch (e) {
+          pushToast("Resolution Error", e.message, "critical");
+        }
+      }
+      steps[i].classList.remove("running");
+      steps[i].classList.add("done");
+    }
+    $("btn-playbook-done").classList.remove("hidden");
+  }
+
+  async function runGuidedDemo() {
+    const btn = $("btn-lab-demo");
+    if (state.demoTimer) {
+      clearTimeout(state.demoTimer);
+      state.demoTimer = null;
+      btn.textContent = "Guided Demo";
+      return;
+    }
+    btn.textContent = "Stop Demo";
+    const sc = $("lab-scenario-select").value || "exfiltration";
+    await doAttack(sc);
+    state.demoTimer = setTimeout(async () => {
+      const tgt = targetNode(state.sim);
+      if (tgt && !tgt.isolated) {
+        pushToast("Guided Demo — Containment", `Step 2: Isolating ${tgt.label} from Project File Hub.`, "warning");
+        await doIsolate(tgt.id);
+      }
+      state.demoTimer = setTimeout(async () => {
+        const tgt2 = targetNode(state.sim);
+        state.demoTimer = null;
+        btn.textContent = "Guided Demo";
+        if (tgt2 && (tgt2.isolated || tgt2.compromised)) {
+          await doResolveWithPlaybook(tgt2.id);
+        }
+      }, 2600);
+    }, 2400);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Architectural SVG Diagram (Light Editorial Whiteboard)
+  // ---------------------------------------------------------------------------
+  function buildArchSvg(simState, interactivePrefix = "lab") {
+    if (!simState) return `<div class="muted-sm">Loading topology…</div>`;
+    const map = nodeMap(simState);
+    const hub = map["project-hub"] || { id: "project-hub", label: "Project File Hub", ip: "10.24.50.100", status: "safe", risk_score: 0, telemetry: { file_req_per_min: 0, outbound_mbps: 0 } };
+    const d1 = map["device-1"] || {};
+    const d2 = map["device-2"] || {};
+    const d3 = map["device-3"] || {};
+    const d4 = map["device-4"] || {};
+    const c2 = map["hacker-c2"] || { id: "hacker-c2", label: "External C2", ip: "185.220.101.42", status: "safe", risk_score: 0, telemetry: {} };
+    const coreA = map["core-hub-a"] || { id: "core-hub-a", label: "Core Hub Alpha", ip: "10.24.1.1", status: "safe", risk_score: 0, telemetry: {} };
+    const coreB = map["core-hub-b"] || { id: "core-hub-b", label: "Core Hub Beta", ip: "10.24.2.1", status: "safe", risk_score: 0, telemetry: {} };
+
+    const activeAttack =
+      simState.scenario_stage === "attack" || simState.scenario_stage === "attack_detected";
+    const attackType = simState.active_attack_type || "exfiltration";
+    const devInetA = map["dev-internet-a"] || null;
+    const isScenarioActive =
+      simState.scenario_stage === "attack_detected" || simState.scenario_stage === "isolated";
+    const showBrute = isScenarioActive && attackType === "bruteforce" && devInetA;
+    const showWorm = isScenarioActive && attackType === "worm";
+    const showDdos = isScenarioActive && attackType === "ddos";
+    const edgeStatus = (src, dst) => {
+      const e = (simState.edges || []).find(
+        (x) => (x.source === src && x.target === dst) || (x.source === dst && x.target === src)
+      );
+      return e ? e.status : "active";
+    };
+
+    const dark = isDark();
+    const palette = dark
+      ? {
+          ok: { stroke: "rgba(52,211,153,0.34)", accent: "#10B981", bg: "#19191E", pillBg: "rgba(16,185,129,0.16)", pillFg: "#6EE7B7", label: "SAFE" },
+          warn: { stroke: "rgba(251,191,36,0.38)", accent: "#F59E0B", bg: "#1F1B14", pillBg: "rgba(245,158,11,0.18)", pillFg: "#FCD34D", label: "WARN" },
+          crit: { stroke: "rgba(251,113,133,0.44)", accent: "#E11D48", bg: "#211519", pillBg: "rgba(225,29,72,0.22)", pillFg: "#FDA4AF", label: "THREAT" },
+          iso: { stroke: "rgba(165,180,252,0.42)", accent: "#6366F1", bg: "#171824", pillBg: "rgba(99,102,241,0.22)", pillFg: "#C7D2FE", label: "ISOLATED" },
+          dormant: { stroke: "#31313A", accent: "#6B6962", bg: "#16161B", pillBg: "#23232A", pillFg: "#A8A69E", label: "EXTERNAL" },
+        }
+      : {
+          ok: { stroke: "#A7F3D0", accent: "#059669", bg: "#FFFFFF", pillBg: "#ECFDF5", pillFg: "#047857", label: "SAFE" },
+          warn: { stroke: "#FCD34D", accent: "#D97706", bg: "#FFFDF5", pillBg: "#FFFBEB", pillFg: "#B45309", label: "WARN" },
+          crit: { stroke: "#FDA4AF", accent: "#E11D48", bg: "#FFF9FA", pillBg: "#FFF1F2", pillFg: "#BE123C", label: "THREAT" },
+          iso: { stroke: "#A5B4FC", accent: "#4F46E5", bg: "#F8F9FF", pillBg: "#EEF2FF", pillFg: "#4338CA", label: "ISOLATED" },
+          dormant: { stroke: "#D8D4CA", accent: "#78766F", bg: "#F9F8F5", pillBg: "#F4F4F5", pillFg: "#52525B", label: "EXTERNAL" },
+        };
+    const titleInk = dark ? "#F3F2EE" : "#141413";
+    const ipInk = dark ? "#8A887F" : "#78766F";
+    const metricsInk = dark ? "#B9B7AE" : "#504F4A";
+    const zoneBg = dark ? "rgba(25,25,31,0.68)" : "rgba(255,255,255,0.72)";
+    const zoneStroke = dark ? "#2E2E37" : "#E4E1D9";
+    const selectedStroke = dark ? "#60A5FA" : "#1D4ED8";
+
+    const drawCard = (node, x, y, w, h, opts = {}) => {
+      const isSelected = interactivePrefix === "lab" && state.selectedNodeId === node.id;
+      const isDormantC2 = opts.isC2 && !activeAttack && !node.compromised && !node.isolated;
+      const tone = isDormantC2 ? "dormant" : statusTone(node);
+      const p = palette[tone] || palette.ok;
+      const border = isSelected ? selectedStroke : p.stroke;
+      const sw = isSelected ? 2.4 : opts.isHub ? 2 : 1.4;
+      const req = node.telemetry?.file_req_per_min != null ? `${Math.round(node.telemetry.file_req_per_min)} req/m` : "";
+      const out = node.telemetry?.outbound_mbps != null ? `${Number(node.telemetry.outbound_mbps).toFixed(1)} MB/s` : "";
+      const line2 = opts.isC2 ? (activeAttack ? "C2 Tunnel Active" : "Blocked / Dormant") : `${req} · ${out}`;
+
+      return `
+        <g class="arch-node-group" data-arch-node="${esc(node.id)}" transform="translate(${x},${y})">
+          <rect class="arch-node-box" width="${w}" height="${h}" rx="12" fill="${p.bg}" stroke="${border}" stroke-width="${sw}" />
+          <rect x="0" y="12" width="4" height="${h - 24}" rx="2" fill="${p.accent}" />
+          <text x="15" y="24" font-size="12.5" font-weight="700" fill="${titleInk}" font-family="Plus Jakarta Sans, sans-serif">${esc(opts.title || node.label || node.id)}</text>
+          <text x="15" y="45" font-size="10.2" fill="${ipInk}" font-family="JetBrains Mono, monospace">${esc(node.ip || "—")}</text>
+          <g transform="translate(${w - 68}, 31)">
+            <rect width="56" height="19" rx="9.5" fill="${p.pillBg}" stroke="${p.stroke}" stroke-width="0.9" />
+            <text x="28" y="13" text-anchor="middle" font-size="8.6" font-weight="700" fill="${p.pillFg}" font-family="Plus Jakarta Sans, sans-serif">${isDormantC2 ? "EXT" : p.label}</text>
+          </g>
+          <text x="15" y="${h - 12}" font-size="10.2" font-weight="600" fill="${metricsInk}" font-family="JetBrains Mono, monospace">${esc(line2)}</text>
+        </g>`;
+    };
+
+    const drawLink = (d, styleMode, labelObj = null) => {
+      let stroke = dark ? "#3E3E48" : "#C9C5B9";
+      let width = 1.8;
+      let cls = "flow-dash";
+      if (styleMode === "attack") {
+        stroke = dark ? "#FB7185" : "#E11D48";
+        width = 2.8;
+        cls = "flow-dash-fast";
+      } else if (styleMode === "blocked") {
+        stroke = dark ? "#818CF8" : "#4F46E5";
+        width = 2;
+        cls = "";
+      } else if (styleMode === "trusted") {
+        stroke = "#10B981";
+        width = 2;
+        cls = "flow-dash";
+      } else if (styleMode === "dormant") {
+        stroke = dark ? "#2E2E37" : "#DCD8CE";
+        width = 1.4;
+        cls = "";
+      }
+      const dashAttr = styleMode === "blocked" ? 'stroke-dasharray="5 5"' : "";
+      let badge = "";
+      if (labelObj) {
+        const bg =
+          styleMode === "attack"
+            ? dark ? "#2A151B" : "#FFF1F2"
+            : styleMode === "blocked"
+            ? dark ? "#1A1B2E" : "#EEF2FF"
+            : dark ? "#1A1A20" : "#FFFFFF";
+        const fg =
+          styleMode === "attack"
+            ? dark ? "#FDA4AF" : "#BE123C"
+            : styleMode === "blocked"
+            ? dark ? "#C7D2FE" : "#4338CA"
+            : metricsInk;
+        const bd =
+          styleMode === "attack"
+            ? dark ? "rgba(251,113,133,0.4)" : "#FECDD3"
+            : styleMode === "blocked"
+            ? dark ? "rgba(165,180,252,0.4)" : "#C7D2FE"
+            : zoneStroke;
+        badge = `
+          <g transform="translate(${labelObj.x - 42}, ${labelObj.y - 11})">
+            <rect width="84" height="22" rx="11" fill="${bg}" stroke="${bd}" stroke-width="1"/>
+            <text x="42" y="14.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="${fg}" font-family="Plus Jakarta Sans, sans-serif">${esc(labelObj.text)}</text>
+          </g>`;
+      }
+      return `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${width}" stroke-linecap="round" class="${cls}" ${dashAttr} />${badge}`;
+    };
+
+    const d4HubMode = d4.isolated
+      ? "blocked"
+      : d4.compromised
+      ? "attack"
+      : "trusted";
+    const c2D4Mode = d4.isolated
+      ? "blocked"
+      : (activeAttack || isScenarioActive) && (d4.compromised || edgeStatus("hacker-c2", "device-4") === "attack")
+      ? "attack"
+      : "dormant";
+    const coreAMode = coreA.isolated ? "blocked" : coreA.compromised ? "attack" : "trusted";
+    const coreBMode = coreB.isolated ? "blocked" : showDdos ? "attack" : coreB.compromised ? "attack" : "trusted";
+    const d1Mode = d1.isolated ? "blocked" : d1.compromised ? "attack" : "trusted";
+    const d2Mode = d2.isolated ? "blocked" : d2.compromised ? "attack" : "trusted";
+    const d3Mode = d3.isolated ? "blocked" : d3.compromised ? "attack" : "trusted";
+
+    const scenarioOverlay = showWorm
+      ? `
+        ${drawLink("M731,144 C731,34 335,34 335,62", d4.isolated ? "blocked" : "attack", { x: 525, y: 38, text: d4.isolated ? "WORM BLOCKED" : "SMB PROBE" })}
+        ${drawLink("M731,220 C731,330 335,330 335,302", d4.isolated ? "blocked" : "attack")}
+        ${drawLink("M648,182 C600,126 458,126 420,174", d4.isolated ? "blocked" : "attack")}
+      `
+      : showBrute
+      ? `
+        ${drawLink("M525,226 L525,260", devInetA.isolated ? "blocked" : "attack", { x: 525, y: 244, text: devInetA.isolated ? "LOGIN BLOCKED" : "BRUTE-FORCE" })}
+        ${drawCard(devInetA, 438, 260, 174, 72, { title: "Dev Internet A" })}
+        ${drawLink("M612,296 C780,296 946,296 946,220", devInetA.isolated ? "blocked" : "attack")}
+      `
+      : showDdos
+      ? `
+        ${drawLink("M947,144 C947,20 108,20 108,70", coreA.isolated ? "blocked" : "attack", { x: 525, y: 22, text: coreA.isolated ? "FLOOD SINKHOLED" : "DDoS FLOOD" })}
+        ${drawLink("M947,220 C947,344 108,344 108,294", "attack", { x: 525, y: 342, text: "FLOOD DETECTED" })}
+      `
+      : "";
+
+    return `
+      <svg class="arch-svg" viewBox="0 0 1050 364" role="img" aria-label="Project File Hub Architecture Diagram">
+        <!-- Zone Frame -->
+        <rect x="236" y="10" width="590" height="344" rx="18" fill="${zoneBg}" stroke="${zoneStroke}" stroke-width="1.2" stroke-dasharray="6 5" />
+        <text x="256" y="30" font-size="10.5" font-weight="700" fill="${ipInk}" letter-spacing="0.08em" font-family="Plus Jakarta Sans, sans-serif">PROTECTED PROJECT HUB ZONE</text>
+
+        <!-- Connectors (clean non-crossing orthogonal/curved routing) -->
+        ${drawLink("M198,108 C220,108 220,48 256,48 L508,48 C525,48 525,62 525,138", coreAMode)}
+        ${drawLink("M198,256 C220,256 220,318 256,318 L508,318 C525,318 525,302 525,226", coreBMode)}
+
+        ${drawLink("M420,98 C432,98 428,158 438,160", d1Mode)}
+        ${drawLink("M420,182 L438,182", d2Mode)}
+        ${drawLink("M420,266 C432,266 428,206 438,204", d3Mode)}
+
+        ${drawLink(
+          "M612,182 L648,182",
+          d4HubMode,
+          attackType === "exfiltration" && d4.isolated
+            ? { x: 630, y: 126, text: "FIREWALL DROP" }
+            : attackType === "exfiltration" && d4.compromised
+            ? { x: 630, y: 126, text: "EXFIL SPIKE" }
+            : null
+        )}
+        ${drawLink(
+          "M814,182 L862,182",
+          c2D4Mode,
+          d4.isolated
+            ? { x: 838, y: 230, text: "C2 SEVERED" }
+            : c2D4Mode === "attack"
+            ? { x: 838, y: 230, text: "HIJACKED" }
+            : null
+        )}
+
+        <!-- Left Core Gateways -->
+        ${drawCard(coreA, 18, 70, 180, 76, { title: "Core Hub Alpha" })}
+        ${drawCard(coreB, 18, 218, 180, 76, { title: "Core Hub Beta" })}
+
+        <!-- Peer Devices 1-3 -->
+        ${drawCard(d1, 250, 62, 170, 72, { title: "Device 1 (WS-01)" })}
+        ${drawCard(d2, 250, 146, 170, 72, { title: "Device 2 (WS-02)" })}
+        ${drawCard(d3, 250, 230, 170, 72, { title: "Device 3 (WS-03)" })}
+
+        <!-- Central Hub -->
+        ${drawCard(hub, 438, 138, 174, 88, { title: "Project File Hub", isHub: true })}
+
+        <!-- Device 4 -->
+        ${drawCard(d4, 648, 144, 166, 76, { title: "Device 4 (WS-04)" })}
+
+        <!-- External C2 -->
+        ${drawCard(c2, 862, 144, 170, 76, { title: "External C2", isC2: true })}
+
+        <!-- Dynamic Scenario Overlay (Worm / Brute-Force / DDoS) -->
+        ${scenarioOverlay}
+      </svg>`;
+  }
+
+  function wireArchClicks(container, isOverview = false) {
+    container.querySelectorAll("[data-arch-node]").forEach((g) => {
+      g.addEventListener("click", () => {
+        const nid = g.getAttribute("data-arch-node");
+        if (!nid) return;
+        state.selectedNodeId = nid;
+        if (isOverview) {
+          switchView("lab");
+        }
+        renderInspector();
+        renderArchDiagrams();
+      });
+    });
+  }
+
+  function renderArchDiagrams() {
+    if (!state.sim) return;
+    const ov = $("ov-arch-mount");
+    const lab = $("lab-arch-mount");
+    if (ov) {
+      ov.innerHTML = buildArchSvg(state.sim, "ov");
+      wireArchClicks(ov, true);
+    }
+    if (lab) {
+      lab.innerHTML = buildArchSvg(state.sim, "lab");
+      wireArchClicks(lab, false);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Light-Mode 133-Node Cluster Matrix Canvas (Completely New Layout!)
+  // ---------------------------------------------------------------------------
+  function buildClusterLayout(nodes) {
+    const groups = {
+      "fan-a": { title: "Core Cluster A", x: 24, y: 30, w: 274, h: 362, cols: 7, nodes: [] },
+      "fan-b": { title: "Core Cluster B", x: 318, y: 30, w: 274, h: 362, cols: 7, nodes: [] },
+      "fan-c": { title: "Edge Gateway C", x: 612, y: 30, w: 320, h: 150, cols: 8, nodes: [] },
+      bridge: { title: "Relay & Bridge", x: 612, y: 202, w: 156, h: 190, cols: 3, nodes: [] },
+      infra: { title: "Cloud & Infra", x: 782, y: 202, w: 150, h: 190, cols: 3, nodes: [] },
+      "project-core": { title: "Project File Hub Zone", x: 952, y: 30, w: 222, h: 362, cols: 1, nodes: [] },
+    };
+
+    nodes.forEach((n) => {
+      const key = groups[n.cluster] ? n.cluster : "infra";
+      groups[key].nodes.push(n);
+    });
+
+    const layoutNodes = [];
+    const layoutZones = [];
+
+    Object.entries(groups).forEach(([key, g]) => {
+      layoutZones.push({ key, title: g.title, x: g.x, y: g.y, w: g.w, h: g.h, count: g.nodes.length });
+      if (key === "project-core") {
+        // Explicit neat vertical list: circle on left, label cleanly to the right (zero line-text overlap!)
+        const order = ["project-hub", "device-1", "device-2", "device-3", "device-4", "hacker-c2"];
+        const sorted = [...g.nodes].sort((a, b) => {
+          const ia = order.indexOf(a.id);
+          const ib = order.indexOf(b.id);
+          return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+        });
+        sorted.forEach((n, idx) => {
+          layoutNodes.push({
+            ...n,
+            lx: g.x + 34,
+            ly: g.y + 68 + idx * 50,
+            r: n.id === "project-hub" ? 12.5 : 9.5,
+            isCore: true,
+          });
+        });
+      } else {
+        const padX = 24;
+        const padTop = 48;
+        const padBot = 18;
+        const cols = Math.max(1, g.cols);
+        const rows = Math.max(1, Math.ceil(g.nodes.length / cols));
+        const cellW = (g.w - padX * 2) / cols;
+        const cellH = Math.min(34, (g.h - padTop - padBot) / rows);
+        g.nodes.forEach((n, idx) => {
+          const c = idx % cols;
+          const r = Math.floor(idx / cols);
+          layoutNodes.push({
+            ...n,
+            lx: g.x + padX + c * cellW + cellW / 2,
+            ly: g.y + padTop + r * cellH + cellH / 2,
+            r: n.id.startsWith("core-hub") ? 10 : 6.8,
+            isCore: false,
+          });
+        });
+      }
+    });
+
+    return { layoutNodes, layoutZones };
+  }
+
+  function fitClusterMatrix() {
+    const canvas = $("cluster-canvas");
+    if (!canvas) return;
+    const rect = canvas.parentElement.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const worldW = 1204;
+    const worldH = 424;
+    const s = Math.min(rect.width / worldW, rect.height / worldH) * 0.96;
+    state.matrix.zoom = s;
+    state.matrix.panX = (rect.width - worldW * s) / 2;
+    state.matrix.panY = (rect.height - worldH * s) / 2;
+    state.matrix.initialized = true;
+  }
+
+  function renderClusterMatrix() {
+    const canvas = $("cluster-canvas");
+    if (!canvas || !state.sim || state.lens !== "matrix") return;
+    const parent = canvas.parentElement;
+    const rect = parent.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (canvas.width !== Math.round(rect.width * dpr) || canvas.height !== Math.round(rect.height * dpr)) {
+      canvas.width = Math.round(rect.width * dpr);
+      canvas.height = Math.round(rect.height * dpr);
+    }
+
+    const { layoutNodes, layoutZones } = buildClusterLayout(state.sim.nodes || []);
+    state.matrix.layoutNodes = layoutNodes;
+    state.matrix.layoutZones = layoutZones;
+    if (!state.matrix.initialized) fitClusterMatrix();
+
+    const posMap = {};
+    layoutNodes.forEach((n) => (posMap[n.id] = n));
+
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, rect.width, rect.height);
+
+    ctx.save();
+    ctx.translate(state.matrix.panX, state.matrix.panY);
+    ctx.scale(state.matrix.zoom, state.matrix.zoom);
+
+    // 1. Draw subtle architectural zone cards
+    const dark = isDark();
+    layoutZones.forEach((z) => {
+      ctx.fillStyle =
+        z.key === "project-core"
+          ? dark ? "#191920" : "#FFFFFF"
+          : dark ? "rgba(25,25,31,0.72)" : "rgba(255,255,255,0.72)";
+      ctx.strokeStyle =
+        z.key === "project-core"
+          ? dark ? "rgba(165,180,252,0.34)" : "#C7D2FE"
+          : dark ? "#2E2E37" : "#E4E1D9";
+      ctx.lineWidth = z.key === "project-core" ? 1.8 : 1.2;
+      roundRect(ctx, z.x, z.y, z.w, z.h, 14);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = dark ? "#B9B7AE" : "#504F4A";
+      ctx.font = "700 11px 'Plus Jakarta Sans', sans-serif";
+      ctx.fillText(z.title.toUpperCase(), z.x + 14, z.y + 22);
+
+      ctx.fillStyle = dark ? "#7A7870" : "#9C988E";
+      ctx.font = "600 10px 'JetBrains Mono', monospace";
+      const cnt = `${z.count}`;
+      ctx.fillText(cnt, z.x + z.w - 14 - ctx.measureText(cnt).width, z.y + 22);
+    });
+
+    // 2. Draw highlighted edges only (attack / blocked / core links) so canvas stays razor clean
+    (state.sim.edges || []).forEach((e) => {
+      const a = posMap[e.source];
+      const b = posMap[e.target];
+      if (!a || !b) return;
+      const isHighlight = e.status === "attack" || e.status === "blocked" || (a.isCore && b.isCore);
+      if (!isHighlight) return;
+      ctx.beginPath();
+      ctx.moveTo(a.lx, a.ly);
+      ctx.lineTo(b.lx, b.ly);
+      if (e.status === "attack") {
+        ctx.strokeStyle = dark ? "#FB7185" : "#E11D48";
+        ctx.lineWidth = 2.4;
+        ctx.setLineDash([6, 4]);
+      } else if (e.status === "blocked") {
+        ctx.strokeStyle = dark ? "#818CF8" : "#4F46E5";
+        ctx.lineWidth = 1.9;
+        ctx.setLineDash([4, 4]);
+      } else {
+        ctx.strokeStyle = dark ? "#383844" : "#D4D0C7";
+        ctx.lineWidth = 1.1;
+        ctx.setLineDash([]);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+    });
+
+    // 3. Filter helper
+    const q = state.matrix.search.trim().toLowerCase();
+    const rf = state.matrix.riskFilter;
+
+    layoutNodes.forEach((n) => {
+      let match = true;
+      if (q && !(`${n.label} ${n.ip} ${n.id}`.toLowerCase().includes(q))) match = false;
+      if (rf === "warn" && n.risk_score < 40) match = false;
+      if (rf === "crit" && n.risk_score < 70) match = false;
+      if (rf === "iso" && !n.isolated) match = false;
+
+      const tone = statusTone(n);
+      const fill =
+        tone === "iso"
+          ? dark ? "#818CF8" : "#4F46E5"
+          : tone === "crit"
+          ? dark ? "#FB7185" : "#E11D48"
+          : tone === "warn"
+          ? "#F59E0B"
+          : n.id === "project-hub" || n.id.startsWith("core-hub")
+          ? dark ? "#60A5FA" : "#1D4ED8"
+          : "#10B981";
+
+      ctx.globalAlpha = match ? 1 : 0.16;
+
+      // Halo for compromised or selected
+      if (n.id === state.selectedNodeId || tone === "crit" || tone === "iso") {
+        ctx.beginPath();
+        ctx.arc(n.lx, n.ly, n.r + 4.5, 0, Math.PI * 2);
+        ctx.fillStyle =
+          n.id === state.selectedNodeId
+            ? dark ? "rgba(96,165,250,0.22)" : "rgba(29,78,216,0.18)"
+            : tone === "crit"
+            ? dark ? "rgba(251,113,133,0.22)" : "rgba(225,29,72,0.18)"
+            : dark ? "rgba(129,140,248,0.22)" : "rgba(79,70,229,0.16)";
+        ctx.fill();
+      }
+
+      // Tile / dot
+      ctx.beginPath();
+      ctx.arc(n.lx, n.ly, n.r, 0, Math.PI * 2);
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.strokeStyle = dark ? "#191920" : "#FFFFFF";
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      if (n.isCore) {
+        const lbl = n.label.replace(" (WS-", " (").replace("Internet", "Ext");
+        const tx = n.lx + n.r + 12;
+        ctx.font = "600 11.5px 'Plus Jakarta Sans', sans-serif";
+        const tw = ctx.measureText(lbl).width;
+        ctx.fillStyle = dark ? "rgba(25,25,32,0.92)" : "rgba(255,255,255,0.92)";
+        ctx.fillRect(tx - 4, n.ly - 10, tw + 8, 20);
+        ctx.fillStyle = dark ? "#F3F2EE" : "#141413";
+        ctx.fillText(lbl, tx, n.ly + 4);
+      } else if (tone === "crit" || tone === "iso" || n.id === state.selectedNodeId) {
+        const tag = n.label;
+        ctx.font = "700 10px 'Plus Jakarta Sans', sans-serif";
+        const tw = ctx.measureText(tag).width;
+        const tx = n.lx - tw / 2;
+        const ty = n.ly - n.r - 12;
+        ctx.fillStyle =
+          tone === "iso"
+            ? dark ? "#252640" : "#EEF2FF"
+            : tone === "crit"
+            ? dark ? "#311820" : "#FFF1F2"
+            : dark ? "#1E2633" : "#EFF6FF";
+        ctx.fillRect(tx - 5, ty - 9, tw + 10, 14);
+        ctx.fillStyle =
+          tone === "iso"
+            ? dark ? "#C7D2FE" : "#4338CA"
+            : tone === "crit"
+            ? dark ? "#FDA4AF" : "#BE123C"
+            : dark ? "#93C5FD" : "#1D4ED8";
+        ctx.fillText(tag, tx, ty + 1);
+      }
+      ctx.globalAlpha = 1;
+    });
+
+    ctx.restore();
+  }
+
+  function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function pickMatrixNode(clientX, clientY) {
+    const canvas = $("cluster-canvas");
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    const wx = (clientX - rect.left - state.matrix.panX) / state.matrix.zoom;
+    const wy = (clientY - rect.top - state.matrix.panY) / state.matrix.zoom;
+    let best = null;
+    let bestD = Infinity;
+    for (const n of state.matrix.layoutNodes) {
+      const d = Math.hypot(wx - n.lx, wy - n.ly);
+      if (d <= Math.max(12, n.r + 6) && d < bestD) {
+        best = n;
+        bestD = d;
+      }
+    }
+    return best;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Telemetry Chart (Crisp Light Area Chart)
+  // ---------------------------------------------------------------------------
+  function renderTelemetryChart() {
+    const canvas = $("telemetry-canvas");
+    if (!canvas || !state.sim) return;
+    const hist = state.sim.telemetry_history || [];
+    const rect = canvas.parentElement.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(rect.width * dpr);
+    canvas.height = Math.round(rect.height * dpr);
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, rect.width, rect.height);
+
+    const pad = { top: 18, right: 16, bottom: 26, left: 42 };
+    const w = rect.width - pad.left - pad.right;
+    const h = rect.height - pad.top - pad.bottom;
+
+    if (hist.length < 2) {
+      ctx.fillStyle = "#78766F";
+      ctx.font = "500 12px 'Plus Jakarta Sans', sans-serif";
+      ctx.fillText("Collecting live telemetry…", pad.left, pad.top + h / 2);
+      return;
+    }
+
+    const maxMbps = Math.max(10, ...hist.map((p) => Number(p.total_mbps || 0))) * 1.15;
+
+    const dark = isDark();
+    // Gridlines
+    ctx.strokeStyle = dark ? "#27272F" : "#ECEAE3";
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= 4; i++) {
+      const y = pad.top + (h / 4) * i;
+      ctx.beginPath();
+      ctx.moveTo(pad.left, y);
+      ctx.lineTo(pad.left + w, y);
+      ctx.stroke();
+
+      const val = Math.round(maxMbps * (1 - i / 4));
+      ctx.fillStyle = dark ? "#8A887F" : "#8B8880";
+      ctx.font = "500 10px 'JetBrains Mono', monospace";
+      ctx.fillText(`${val}`, 6, y + 3);
+    }
+
+    const xAt = (i) => pad.left + (i / Math.max(1, hist.length - 1)) * w;
+    const yMbps = (v) => pad.top + h - (Math.min(maxMbps, v) / maxMbps) * h;
+    const yRisk = (v) => pad.top + h - (Math.min(100, Math.max(0, v)) / 100) * h;
+
+    const lineCobalt = dark ? "#60A5FA" : "#1D4ED8";
+    const lineCrit = dark ? "#FB7185" : "#E11D48";
+
+    // Area fill for MB/s
+    ctx.beginPath();
+    hist.forEach((p, i) => {
+      const x = xAt(i);
+      const y = yMbps(Number(p.total_mbps || 0));
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.lineTo(xAt(hist.length - 1), pad.top + h);
+    ctx.lineTo(xAt(0), pad.top + h);
+    ctx.closePath();
+    const grad = ctx.createLinearGradient(0, pad.top, 0, pad.top + h);
+    grad.addColorStop(0, dark ? "rgba(96, 165, 250, 0.22)" : "rgba(29, 78, 216, 0.16)");
+    grad.addColorStop(1, dark ? "rgba(96, 165, 250, 0.01)" : "rgba(29, 78, 216, 0.01)");
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // Cobalt line: Outbound MB/s
+    ctx.beginPath();
+    hist.forEach((p, i) => {
+      const x = xAt(i);
+      const y = yMbps(Number(p.total_mbps || 0));
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.strokeStyle = lineCobalt;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Crimson dashed line: Peak AI Risk
+    ctx.beginPath();
+    ctx.setLineDash([4, 4]);
+    hist.forEach((p, i) => {
+      const x = xAt(i);
+      const y = yRisk(Number(p.max_risk || 0));
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.strokeStyle = lineCrit;
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // X-axis first/last labels
+    ctx.fillStyle = dark ? "#8A887F" : "#8B8880";
+    ctx.font = "500 10px 'JetBrains Mono', monospace";
+    ctx.fillText(hist[0].label || "", pad.left, rect.height - 7);
+    const endLbl = hist[hist.length - 1].label || "";
+    ctx.fillText(endLbl, pad.left + w - ctx.measureText(endLbl).width, rect.height - 7);
+
+    // Inline legend
+    ctx.fillStyle = lineCobalt;
+    ctx.fillRect(pad.left, 4, 10, 3);
+    ctx.fillStyle = dark ? "#B9B7AE" : "#504F4A";
+    ctx.font = "600 10.5px 'Plus Jakarta Sans', sans-serif";
+    ctx.fillText("Traffic (MB/s)", pad.left + 15, 9);
+
+    ctx.fillStyle = lineCrit;
+    ctx.fillRect(pad.left + 104, 4, 10, 3);
+    ctx.fillStyle = dark ? "#B9B7AE" : "#504F4A";
+    ctx.fillText("Peak Risk (0-100)", pad.left + 119, 9);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Render Views
+  // ---------------------------------------------------------------------------
+  function renderChrome() {
+    const stats = state.sim?.stats || {};
+    const compromised = stats.compromised_nodes || 0;
+    const isolated = stats.isolated_nodes || 0;
+    const chip = $("global-posture-chip");
+    const chipText = $("global-posture-text");
+
+    if (compromised > 0) {
+      chip.className = "status-chip chip-crit";
+      chipText.textContent = `${compromised} Active Threat${compromised > 1 ? "s" : ""}`;
+    } else if (isolated > 0) {
+      chip.className = "status-chip chip-iso";
+      chipText.textContent = `${isolated} Node${isolated > 1 ? "s" : ""} Contained`;
     } else {
-      showHubFeedback(`Restored '${filename}' to v${version} as v${out.version.version}.`, false);
+      chip.className = "status-chip chip-ok";
+      chipText.textContent = "All Systems Protected";
     }
-  } catch (err) {
-    showHubFeedback("Central Server unreachable.", true);
-  }
-};
 
-document.getElementById("btn-hub-test-bulk").onclick = async () => {
-  const { device_id } = getHubCredentials();
-  if (!device_id) {
-    showHubFeedback("Enter or select a Device ID first to test bulk pull protection.", true);
-    return;
+    $("nav-badge-lab").textContent = String(stats.total_nodes || 0);
+    $("nav-badge-fleet").textContent = String(state.real?.stats?.enrolled || 0);
+    const totalRepos = (state.hub?.repos || []).length;
+    $("nav-badge-vault").textContent = String(totalRepos);
+
+    const mm = stats.model_metrics;
+    $("sidebar-ml-line").textContent = mm ? `Model F1: ${mm.f1_score}%` : "Model F1: —";
+    $("sidebar-clock").textContent = state.sim?.timestamp || "—";
+
+    const dot = $("runtime-dot");
+    if (state.staticMode) {
+      dot.className = "dot dot-warn";
+      $("runtime-label").textContent = "Standalone Demo";
+      $("runtime-sub").textContent = "Browser Isolation Forest";
+    } else {
+      dot.className = "dot dot-ok";
+      $("runtime-label").textContent = "Live Server";
+      $("runtime-sub").textContent = state.serverBase || window.location.host;
+    }
   }
-  try {
-    const res = await fetch(`${state.realServerUrl}/api/hub/test-bulk-pull`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ device_id, repo: state.activeRepo }),
+
+  function renderOverview() {
+    if (!state.sim) return;
+    const st = state.sim.stats;
+    const tgt = targetNode(state.sim);
+    const mm = st.model_metrics || {};
+    const hero = document.querySelector(".hero-card");
+
+    const hasThreat = st.compromised_nodes > 0;
+    const hasIso = st.isolated_nodes > 0;
+
+    hero.classList.toggle("state-crit", hasThreat);
+    hero.classList.toggle("state-iso", !hasThreat && hasIso);
+
+    if (hasThreat) {
+      $("ov-stage-pill").textContent = "ACTIVE THREAT DETECTED";
+      $("ov-headline").textContent = `${tgt ? tgt.label : "An endpoint"} is exhibiting anomalous behavior.`;
+      $("ov-desc").textContent = `Isolation Forest flagged risk score ${tgt ? tgt.risk_score : "—"}/100 under the ${state.sim.active_attack_type} scenario. Isolate immediately or inspect feature attribution.`;
+    } else if (hasIso) {
+      $("ov-stage-pill").textContent = "CONTAINED · ZERO ACCESS";
+      $("ov-headline").textContent = `Threat contained — ${tgt ? tgt.label : "node"} isolated safely.`;
+      $("ov-desc").textContent = "External C2 traffic is severed and Project File Hub egress is blocked. Run the 3-step Auto-Heal playbook when ready to restore clean access.";
+    } else {
+      $("ov-stage-pill").textContent = "BASELINE HEALTHY";
+      $("ov-headline").textContent = "Project files and endpoints are operating normally.";
+      $("ov-desc").textContent = "Continuous AI anomaly detection watches simulated hub traffic, signed host telemetry, and every repository push inside your Zero-Trust Shared Vault.";
+    }
+
+    $("ov-model-meta").textContent = `Isolation Forest · ${mm.avg_inference_ms ?? st.avg_detection_ms ?? "—"} ms inference`;
+    const posture = hasThreat ? Math.max(18, 100 - (tgt?.risk_score || 70)) : hasIso ? 92 : 100;
+    $("ov-posture-score").textContent = String(Math.round(posture));
+    const arc = $("ov-ring-arc");
+    const circ = 364.4;
+    arc.style.strokeDashoffset = String(circ * (1 - posture / 100));
+    arc.style.stroke = hasThreat
+      ? isDark() ? "#FB7185" : "#E11D48"
+      : hasIso
+      ? isDark() ? "#818CF8" : "#4F46E5"
+      : isDark() ? "#10B981" : "#047857";
+
+    $("ov-safe-count").textContent = String(st.safe_nodes);
+    $("ov-threat-count").textContent = String(st.compromised_nodes + st.suspicious_nodes);
+    $("ov-iso-count").textContent = String(st.isolated_nodes);
+
+    $("kpi-lab-total").textContent = String(st.total_nodes);
+    $("kpi-lab-tag").textContent = hasThreat ? "Alert" : hasIso ? "Contained" : "Healthy";
+    $("kpi-lab-tag").className = `kpi-tag ${hasThreat ? "tag-crit" : hasIso ? "tag-iso" : "tag-ok"}`;
+    $("kpi-lab-sub").textContent = `${st.safe_nodes} safe · ${st.files_protected} files protected`;
+
+    $("kpi-ml-acc").textContent = `${st.detection_accuracy ?? mm.accuracy ?? "—"}%`;
+    $("kpi-ml-tag").textContent = `F1 ${mm.f1_score ?? "—"}%`;
+    $("kpi-ml-sub").textContent = `${mm.samples_tested ?? "—"} labeled validation vectors`;
+
+    const rStats = state.real?.stats || { enrolled: 0, online: 0, isolated: 0 };
+    $("kpi-fleet-total").textContent = String(rStats.enrolled);
+    $("kpi-fleet-tag").textContent = `${rStats.online} online`;
+    $("kpi-fleet-tag").className = `kpi-tag ${rStats.online > 0 ? "tag-ok" : "tag-slate"}`;
+    $("kpi-fleet-sub").textContent = state.real ? `${rStats.isolated} quarantined · HMAC verified` : "Start Python server for real hosts";
+
+    const repos = state.hub?.repos || [];
+    const totalFiles = repos.reduce((sum, r) => sum + (r.files?.length || 0), 0);
+    const qCount = (state.hub?.quarantined || []).length;
+    $("kpi-vault-files").textContent = String(totalFiles);
+    $("kpi-vault-tag").textContent = qCount > 0 ? `${qCount} blocked` : "Clean";
+    $("kpi-vault-tag").className = `kpi-tag ${qCount > 0 ? "tag-warn" : "tag-ok"}`;
+    $("kpi-vault-sub").textContent = `${repos.length} repositories · ${qCount} quarantined`;
+
+    // Quick overview diagram buttons
+    const canIsolate = !!tgt && !tgt.isolated && (tgt.compromised || tgt.status === "suspicious");
+    const canResolve = !!tgt && (tgt.isolated || tgt.compromised);
+    $("ov-arch-isolate").disabled = !canIsolate;
+    $("ov-arch-resolve").disabled = !canResolve;
+
+    const latestTh = (state.sim.telemetry_history || []).slice(-1)[0];
+    $("ov-hub-throughput").textContent = `Throughput: ${latestTh ? Number(latestTh.total_mbps || 0).toFixed(1) : "0.0"} MB/s`;
+
+    // Activity feed on overview (top 6)
+    const merged = collectUnifiedActivity().slice(0, 6);
+    $("ov-activity-list").innerHTML = merged.length
+      ? merged
+          .map(
+            (e) => `
+          <div class="feed-item">
+            <span class="feed-dot sev-${esc(e.severity)}"></span>
+            <div class="feed-copy">
+              <div class="feed-msg">${esc(e.message)}</div>
+              <div class="feed-meta"><span>${esc(e.time)}</span><span>${esc(e.sourceLabel)}</span><span>${esc(e.actor)}</span></div>
+            </div>
+          </div>`
+          )
+          .join("")
+      : `<div class="muted-sm" style="padding:28px 20px;text-align:center;">No events logged yet.</div>`;
+
+    // Snapshot block (real fleet + vault)
+    const devices = state.real?.devices || [];
+    const devRows = devices.length
+      ? devices.slice(0, 3).map(
+          (d) => `
+        <div class="snap-row">
+          <div class="snap-row-main">
+            <span class="dot ${d.online ? (d.isolated ? "dot-iso" : d.status === "compromised" ? "dot-crit" : "dot-ok") : "dot-offline"}"></span>
+            <div><strong>${esc(d.label)}</strong><small>${esc(d.role)} · ${esc(d.ip)}</small></div>
+          </div>
+          <span class="pill ${d.online ? "pill-ok" : "pill-slate"}">${d.online ? `Risk ${d.risk_score}` : "Offline"}</span>
+        </div>`
+        ).join("")
+      : `<div class="muted-sm" style="padding:4px 0;">No physical computers enrolled yet.</div>`;
+
+    const repoRows = repos.length
+      ? repos.slice(0, 3).map(
+          (r) => `
+        <div class="snap-row">
+          <div class="snap-row-main">
+            <div><strong style="font-family:var(--font-mono);">${esc(r.name)}</strong><small>${r.files.length} file${r.files.length === 1 ? "" : "s"} · ${esc(r.created_at)}</small></div>
+          </div>
+          <button class="btn btn-xs btn-ghost" data-jump-repo="${esc(r.name)}">Open →</button>
+        </div>`
+        ).join("")
+      : `<div class="muted-sm" style="padding:4px 0;">Vault unavailable in static demo mode.</div>`;
+
+    $("ov-snapshot-block").innerHTML = `
+      <div class="snap-section">
+        <div class="snap-label">Live Computers (${devices.length})</div>
+        ${devRows}
+      </div>
+      <div class="snap-section">
+        <div class="snap-label">Shared Vault Repositories (${repos.length})</div>
+        ${repoRows}
+      </div>
+    `;
+    $("ov-snapshot-block").querySelectorAll("[data-jump-repo]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.selectedRepo = btn.getAttribute("data-jump-repo");
+        localStorage.setItem("aegis_selected_repo", state.selectedRepo);
+        renderVault();
+        switchView("vault");
+      });
     });
-    const hdata = await res.json();
-    state.hubData = hdata;
-    applyHubState(hdata);
-    pollRealState();
-    showHubFeedback(`Bulk pull spike simulated for '${device_id}' — Zero-Trust Gate locked Hub access!`, true);
-  } catch (err) {
-    showHubFeedback("Central Server unreachable.", true);
   }
-};
 
-document.getElementById("btn-hub-report").onclick = () => {
-  if (!state.hubData || !state.hubData.report) return;
-  const r = state.hubData.report;
-  document.getElementById("report-timestamp").textContent = `Real Project Hub Report · ${r.generated_at}`;
-  const blockedRows = (r.blocked_devices || [])
-    .map(
-      (b) => `<tr><td>${escapeHtml(b.label)}</td><td>${escapeHtml(b.ip)}</td><td><span class="status-pill st-${escapeHtml(b.status)}">${escapeHtml(b.status)}</span></td><td>0% Hub Access (Blocked)</td></tr>`
-    )
-    .join("");
-  const safeRows = (r.safe_devices || [])
-    .map(
-      (s) => `<tr><td>${escapeHtml(s.label)}</td><td>${escapeHtml(s.ip)}</td><td><span class="status-pill st-safe">safe</span></td><td>${s.risk}/100 (Cleared)</td></tr>`
-    )
-    .join("");
+  function renderLab() {
+    if (!state.sim) return;
+    const st = state.sim.stats;
+    const tgt = targetNode(state.sim);
 
-  document.getElementById("report-body").innerHTML = `
-    <div class="report-banner">
-      <strong>Vault Status:</strong> ${escapeHtml(r.vault_status)}<br/>
-      <strong>Protected Repositories:</strong> ${r.total_repos} (${r.total_files} clean files)<br/>
-      <strong>Malicious Uploads Quarantined:</strong> ${r.quarantined_uploads}
-    </div>
-    <div class="report-grid">
-      <div class="report-box"><h4>Cleared Real Teammates</h4><strong>${r.safe_devices_count} Online &amp; Safe</strong></div>
-      <div class="report-box"><h4>Blocked / Compromised Hosts</h4><strong style="color:#fca5a5;">${r.blocked_devices_count} Quarantined (0% Access)</strong></div>
-    </div>
-    <div>
-      <h4 style="font-size:12px;color:#94a3b8;margin-bottom:6px;text-transform:uppercase;">Live Device Gate Verification</h4>
-      <table class="report-table">
-        <thead><tr><th>Device</th><th>IP</th><th>Status</th><th>Hub Clearance</th></tr></thead>
-        <tbody>${blockedRows}${safeRows || '<tr><td colspan="4" style="color:#94a3b8;">No online real devices currently cleared.</td></tr>'}</tbody>
-      </table>
-    </div>
-  `;
-  document.getElementById("report-modal").classList.remove("hidden");
-};
+    $("toggle-auto-isolate").checked = !!state.sim.auto_isolate;
+    $("lab-counts-line").textContent = `${st.total_nodes} nodes · ${st.safe_nodes} safe · ${st.compromised_nodes} threat · ${st.isolated_nodes} isolated`;
+    $("lab-files-protected").textContent = `${st.files_protected} files protected`;
 
-/* ---------------- Init ---------------- */
+    const banner = $("lab-status-banner");
+    if (tgt && tgt.compromised && !tgt.isolated) {
+      banner.className = "banner banner-crit";
+      $("lab-banner-title").textContent = `Active ${state.sim.active_attack_type.replace("_", " ").toUpperCase()} — ${tgt.label}`;
+      $("lab-banner-text").textContent = `Risk score ${tgt.risk_score}/100. Unauthorized activity detected by Isolation Forest. Isolate immediately or let Auto-AI contain it.`;
+    } else if (tgt && tgt.isolated) {
+      banner.className = "banner banner-iso";
+      $("lab-banner-title").textContent = `Endpoint Contained — ${tgt.label} Isolated`;
+      $("lab-banner-text").textContent = "Hub bulk-transfer requests are denied at the firewall and external C2 traffic is blocked.";
+    } else {
+      banner.className = "banner banner-ok";
+      $("lab-banner-title").textContent = state.sim.scenario_stage === "resolved" ? "Issue Resolved & Baseline Restored" : "Baseline Healthy";
+      $("lab-banner-text").textContent = `All ${st.total_nodes} simulated nodes and the Project File Hub are operating within normal thresholds.`;
+    }
 
-loadHubCredentials();
-window.addEventListener("resize", () => {
-  resizeCanvas();
-  resizeRealCanvas();
-});
-resizeCanvas();
-pollState();
-pollRealState();
-pollHubState();
-setInterval(pollState, 1000);
-setInterval(pollRealState, 1500);
-setInterval(pollHubState, 1500);
-requestAnimationFrame(renderTopology);
+    $("lab-banner-isolate").disabled = !tgt || tgt.isolated || !tgt.compromised;
+    $("lab-banner-resolve").disabled = !tgt || (!tgt.isolated && !tgt.compromised);
+
+    const mm = st.model_metrics || {};
+    $("lab-ml-pill").textContent = `F1 ${mm.f1_score ?? "—"}%`;
+    $("ml-acc").textContent = mm.accuracy != null ? `${mm.accuracy}%` : "—";
+    $("ml-prec").textContent = mm.precision != null ? `${mm.precision}%` : "—";
+    $("ml-rec").textContent = mm.recall != null ? `${mm.recall}%` : "—";
+    $("ml-f1").textContent = mm.f1_score != null ? `${mm.f1_score}%` : "—";
+    $("ml-samples").textContent = mm.samples_tested != null ? String(mm.samples_tested) : "—";
+    $("ml-lat").textContent = mm.avg_inference_ms != null ? `${mm.avg_inference_ms} ms` : "—";
+
+    const transfers = state.sim.file_transfers || [];
+    $("lab-transfers-tbody").innerHTML = transfers.length
+      ? transfers
+          .slice(0, 14)
+          .map((t) => {
+            const denied = String(t.outcome || "").toUpperCase().includes("DENIED");
+            const shortOut = denied ? "DENIED · 403" : "ALLOWED · 200";
+            return `
+            <tr>
+              <td class="mono-sm">${esc(t.time)}</td>
+              <td><strong>${esc(t.device)}</strong></td>
+              <td class="mono-sm">${esc(t.file)} <span style="opacity:.6">(${esc(t.size)})</span></td>
+              <td>${esc(t.action)}</td>
+              <td><span class="pill ${denied ? "pill-crit" : "pill-ok"}" title="${esc(t.outcome)}">${esc(shortOut)}</span></td>
+            </tr>`;
+          })
+          .join("")
+      : `<tr><td colspan="5" class="empty-cell">No simulated transfers recorded yet.</td></tr>`;
+
+    renderInspector();
+    if (state.activeView === "lab") {
+      renderTelemetryChart();
+      if (state.lens === "matrix") renderClusterMatrix();
+    }
+  }
+
+  function renderInspector() {
+    if (!state.sim) return;
+    const map = nodeMap(state.sim);
+    const node = map[state.selectedNodeId] || targetNode(state.sim);
+    if (!node) return;
+    const tone = statusTone(node);
+
+    $("insp-name").textContent = node.label;
+    $("insp-meta").textContent = `${node.ip} · ${node.node_class || node.cluster || "Node"}`;
+    $("insp-risk-badge").className = `risk-badge risk-${tone}`;
+    $("insp-risk-num").textContent = String(node.risk_score);
+    $("insp-status-text").textContent = toneLabel(tone);
+
+    const t = node.telemetry || {};
+    $("insp-req").textContent = `${Math.round(t.file_req_per_min || 0)}/m`;
+    $("insp-out").textContent = `${Number(t.outbound_mbps || 0).toFixed(2)} MB/s`;
+    $("insp-fail").textContent = String(t.failed_logins || 0);
+    $("insp-ext").textContent = String(t.external_connections || 0);
+
+    const contribs = node.contributions || [];
+    $("insp-contribs").innerHTML = contribs.length
+      ? contribs
+          .map(
+            (c) => `
+          <div class="contrib-row">
+            <div class="contrib-meta"><span>${esc(c.label)}</span><span>+${esc(c.pct)}%</span></div>
+            <div class="bar-track"><div class="bar-fill fill-${tone === "ok" ? "ok" : tone === "crit" ? "crit" : tone === "warn" ? "warn" : "iso"}" style="width:${Math.min(100, Math.max(2, Number(c.pct || 0)))}%"></div></div>
+          </div>`
+          )
+          .join("")
+      : `<div class="muted-sm">No anomalous deviations from baseline.</div>`;
+
+    const reasons = node.reasons || [];
+    $("insp-reasons").innerHTML = reasons.length
+      ? reasons.map((r) => `<li>${esc(r)}</li>`).join("")
+      : `<li>Operating smoothly within Isolation Forest baseline bounds.</li>`;
+
+    $("insp-btn-isolate").textContent = node.isolated ? "Restore Node" : "Isolate Node";
+    $("insp-btn-isolate").disabled = node.id === "project-hub";
+    $("insp-btn-resolve").disabled = !node.isolated && !node.compromised;
+  }
+
+  function renderFleet() {
+    const r = state.real;
+    $("fleet-server-url").value = state.serverBase;
+    $("fleet-server-status").textContent = state.serverBase ? `Target: ${state.serverBase}` : "Connected to current origin";
+
+    if (!r) {
+      $("fleet-tbody").innerHTML = `<tr><td colspan="8" class="empty-cell">Live Fleet requires the Python central server (<code>python server.py</code>). Set a Central Server URL above if running from static hosting.</td></tr>`;
+      $("fleet-events-list").innerHTML = `<div class="muted-sm" style="padding:24px 20px;text-align:center;">Waiting for central server connection…</div>`;
+      return;
+    }
+
+    $("toggle-auto-defend").checked = !!r.auto_defend;
+    const st = r.stats || {};
+    $("fl-enrolled").textContent = String(st.enrolled || 0);
+    $("fl-online").textContent = String(st.online || 0);
+    $("fl-flagged").textContent = String((st.suspicious || 0) + (st.compromised || 0));
+    $("fl-isolated").textContent = String(st.isolated || 0);
+
+    const mm = st.model_metrics;
+    $("fleet-ml-summary").textContent = mm ? `Host ML: F1 ${mm.f1_score}% · ${mm.avg_inference_ms}ms` : "Host ML Ready";
+
+    const devices = r.devices || [];
+    $("fleet-tbody").innerHTML = devices.length
+      ? devices
+          .map((d) => {
+            const stCls = d.isolated
+              ? "pill-iso"
+              : d.status === "compromised"
+              ? "pill-crit"
+              : d.status === "suspicious"
+              ? "pill-warn"
+              : d.online
+              ? "pill-ok"
+              : "pill-slate";
+            const stText = d.isolated ? "ISOLATED" : d.online ? String(d.status || "safe").toUpperCase() : "OFFLINE";
+            return `
+            <tr class="row-clickable" data-dev-row="${esc(d.device_id)}">
+              <td>
+                <strong>${esc(d.label)}</strong>
+                <div class="mono-sm">${esc(d.device_id)} · ${esc(d.role)}</div>
+              </td>
+              <td><span class="pill ${stCls}">${esc(stText)}</span></td>
+              <td>
+                <div>${esc(d.ip)}</div>
+                <div class="muted-sm">${esc(d.os)}</div>
+              </td>
+              <td>
+                <div class="meter-inline">
+                  <span>CPU ${Number(d.cpu_pct || 0).toFixed(0)}% · RAM ${Number(d.ram_pct || 0).toFixed(0)}%</span>
+                  <div class="bar-track"><div class="bar-fill" style="width:${Math.min(100, Number(d.cpu_pct || 0))}%"></div></div>
+                </div>
+              </td>
+              <td class="mono-sm">${Number(d.telemetry?.outbound_mbps || 0).toFixed(2)} MB/s</td>
+              <td><strong class="mono-sm">${esc(d.risk_score)}/100</strong></td>
+              <td><span class="pill pill-slate">${esc(d.enforcement_state || "—")}</span></td>
+              <td class="ta-right" style="white-space:nowrap;">
+                ${
+                  d.isolated
+                    ? `<button class="btn btn-xs btn-ok" data-dev-act="RESOLVE" data-dev-id="${esc(d.device_id)}">Resolve</button>`
+                    : `<button class="btn btn-xs btn-secondary" data-dev-act="ISOLATE" data-dev-id="${esc(d.device_id)}">Isolate</button>`
+                }
+                <button class="btn btn-xs btn-ghost" data-dev-revoke="${esc(d.device_id)}">Revoke</button>
+              </td>
+            </tr>`;
+          })
+          .join("")
+      : `<tr><td colspan="8" class="empty-cell">No computers enrolled yet. Click <strong>+ Enroll Computer</strong> to generate credentials.</td></tr>`;
+
+    $("fleet-tbody").querySelectorAll("[data-dev-row]").forEach((row) => {
+      row.addEventListener("click", (e) => {
+        if (e.target.closest("button")) return;
+        openDeviceDrawer(row.getAttribute("data-dev-row"));
+      });
+    });
+
+    $("fleet-tbody").querySelectorAll("[data-dev-act]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const id = btn.getAttribute("data-dev-id");
+        const action = btn.getAttribute("data-dev-act");
+        try {
+          state.real = await apiPost("/api/real/action", { device_id: id, action });
+          renderAll();
+          if (state.selectedDeviceId === id) openDeviceDrawer(id);
+        } catch (err) {
+          pushToast("Agent Action Failed", err.message, "critical");
+        }
+      });
+    });
+
+    $("fleet-tbody").querySelectorAll("[data-dev-revoke]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const id = btn.getAttribute("data-dev-revoke");
+        if (!confirm(`Revoke access and remove ${id}?`)) return;
+        try {
+          state.real = await apiPost("/api/real/revoke", { device_id: id });
+          renderAll();
+        } catch (err) {
+          pushToast("Revoke Failed", err.message, "critical");
+        }
+      });
+    });
+
+    const events = r.events || [];
+    $("fleet-events-list").innerHTML = events.length
+      ? events
+          .slice(0, 12)
+          .map(
+            (ev) => `
+          <div class="feed-item">
+            <span class="feed-dot sev-${esc(ev.severity || "info")}"></span>
+            <div class="feed-copy">
+              <div class="feed-msg">${esc(ev.message)}</div>
+              <div class="feed-meta"><span>${esc(ev.time)}</span><span>${esc(ev.device_id)}</span></div>
+            </div>
+          </div>`
+          )
+          .join("")
+      : `<div class="muted-sm" style="padding:24px 20px;text-align:center;">No live agent events yet.</div>`;
+  }
+
+  function openDeviceDrawer(deviceId) {
+    const d = (state.real?.devices || []).find((x) => x.device_id === deviceId);
+    if (!d) return;
+    state.selectedDeviceId = deviceId;
+    $("dev-drawer-name").textContent = d.label;
+    $("dev-drawer-meta").textContent = `${d.device_id} · ${d.ip} · ${d.hostname}`;
+    const t = d.telemetry || {};
+    const contribs = d.contributions || [];
+    const reasons = d.reasons || [];
+    const ips = d.remote_ips || [];
+
+    $("device-drawer-body").innerHTML = `
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <span class="pill ${d.online ? "pill-ok" : "pill-slate"}">${d.online ? "Online" : "Offline"}</span>
+        <span class="pill ${d.isolated ? "pill-iso" : d.status === "compromised" ? "pill-crit" : "pill-ok"}">${esc(String(d.status).toUpperCase())}</span>
+        <span class="pill pill-slate">Risk ${esc(d.risk_score)}/100</span>
+      </div>
+      <div class="insp-metrics-grid">
+        <div class="mini-stat"><span>CPU / RAM</span><strong>${Number(d.cpu_pct || 0).toFixed(0)}% / ${Number(d.ram_pct || 0).toFixed(0)}%</strong></div>
+        <div class="mini-stat"><span>Outbound</span><strong>${Number(t.outbound_mbps || 0).toFixed(2)} MB/s</strong></div>
+        <div class="mini-stat"><span>Ext. Sockets</span><strong>${esc(t.external_connections || 0)}</strong></div>
+        <div class="mini-stat"><span>Failed Logins</span><strong>${esc(t.failed_logins || 0)}</strong></div>
+      </div>
+      <div class="insp-section">
+        <h4>Feature Attribution</h4>
+        <div class="contrib-list">
+          ${contribs.length
+            ? contribs.map((c) => `
+              <div class="contrib-row">
+                <div class="contrib-meta"><span>${esc(c.label)}</span><span>+${esc(c.pct)}%</span></div>
+                <div class="bar-track"><div class="bar-fill" style="width:${Math.min(100, Number(c.pct || 0))}%"></div></div>
+              </div>`).join("")
+            : `<div class="muted-sm">No active anomalies reported.</div>`}
+        </div>
+      </div>
+      <div class="insp-section">
+        <h4>AI Notes</h4>
+        <ul class="reason-list">
+          ${reasons.length ? reasons.map((x) => `<li>${esc(x)}</li>`).join("") : `<li>Device telemetry matches healthy host baseline.</li>`}
+        </ul>
+      </div>
+      <div class="insp-section">
+        <h4>Active Remote IPs (${ips.length})</h4>
+        <div class="mono-sm" style="word-break:break-all;">${ips.length ? esc(ips.join(", ")) : "None reported"}</div>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:8px;">
+        <button class="btn btn-secondary" style="flex:1" id="dd-iso">${d.isolated ? "Restore Host" : "Isolate Host"}</button>
+        <button class="btn btn-ok" style="flex:1" id="dd-res">Resolve</button>
+      </div>
+    `;
+    $("dd-iso").addEventListener("click", async () => {
+      state.real = await apiPost("/api/real/action", { device_id: deviceId, action: d.isolated ? "RESTORE" : "ISOLATE" });
+      renderAll();
+      openDeviceDrawer(deviceId);
+    });
+    $("dd-res").addEventListener("click", async () => {
+      state.real = await apiPost("/api/real/action", { device_id: deviceId, action: "RESOLVE" });
+      renderAll();
+      openDeviceDrawer(deviceId);
+    });
+    setDrawer("device-drawer", "device-backdrop", true);
+  }
+
+  function renderVault() {
+    // Sync clearance inputs without overwriting while typing
+    if (document.activeElement !== $("vault-cred-id")) $("vault-cred-id").value = state.creds.deviceId;
+    if (document.activeElement !== $("vault-cred-token")) $("vault-cred-token").value = state.creds.token;
+
+    const cc = $("vault-clearance-card");
+    cc.classList.toggle("cleared", state.creds.cleared === true);
+    cc.classList.toggle("blocked", state.creds.cleared === false);
+    if (state.creds.cleared === true) {
+      $("vault-clearance-title").textContent = "Zero-Trust Clearance Verified";
+      $("vault-clearance-sub").textContent = state.creds.message || `Authorized session active for ${state.creds.deviceId}.`;
+    } else if (state.creds.cleared === false) {
+      $("vault-clearance-title").textContent = "Access Blocked by Zero-Trust Gate";
+      $("vault-clearance-sub").textContent = state.creds.message || "Verify that your device is online, authorized, and not quarantined.";
+    } else {
+      $("vault-clearance-title").textContent = "Device Clearance Required for Push & Pull";
+      $("vault-clearance-sub").textContent = "Enter an enrolled Device ID and Bearer Token to unlock uploads, downloads, and rollbacks.";
+    }
+
+    const repos = state.hub?.repos || [];
+    if (!repos.length) {
+      $("vault-repo-list").innerHTML = `<div class="muted-sm" style="padding:14px 6px;">Vault requires the central Python server.</div>`;
+      $("vault-files-tbody").innerHTML = `<tr><td colspan="7" class="empty-cell">Shared Vault is unavailable in static demo mode.</td></tr>`;
+      return;
+    }
+
+    if (!repos.find((r) => r.name === state.selectedRepo)) {
+      state.selectedRepo = repos[0].name;
+    }
+    const activeRepo = repos.find((r) => r.name === state.selectedRepo) || repos[0];
+
+    $("vault-repo-list").innerHTML = repos
+      .map(
+        (r) => `
+      <button class="repo-btn ${r.name === activeRepo.name ? "active" : ""}" data-repo="${esc(r.name)}">
+        <div class="repo-btn-top">
+          <strong>${esc(r.name)}</strong>
+          <span class="subtab-count">${r.files.length}</span>
+        </div>
+        <small>${esc(r.description || "Shared project repository")}</small>
+      </button>`
+      )
+      .join("");
+    $("vault-repo-list").querySelectorAll("[data-repo]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.selectedRepo = btn.getAttribute("data-repo");
+        localStorage.setItem("aegis_selected_repo", state.selectedRepo);
+        renderVault();
+      });
+    });
+
+    $("vault-repo-title").textContent = activeRepo.name;
+    $("vault-repo-desc").textContent = activeRepo.description || "Protected shared repository";
+
+    const files = activeRepo.files || [];
+    const quarantined = state.hub.quarantined || [];
+    const events = state.hub.events || [];
+    $("vtab-count-files").textContent = String(files.length);
+    $("vtab-count-quarantine").textContent = String(quarantined.length);
+    $("vtab-count-audit").textContent = String(events.length);
+
+    $("vault-files-tbody").innerHTML = files.length
+      ? files
+          .map(
+            (f) => `
+          <tr>
+            <td><strong>${esc(f.filename)}</strong><div class="muted-sm">${esc(f.commit_message)}</div></td>
+            <td><span class="pill pill-info">v${esc(f.latest_version)}</span></td>
+            <td class="mono-sm">${esc(f.size_human)}</td>
+            <td class="mono-sm">${esc(f.sha_short)}</td>
+            <td>${esc(f.uploaded_by)}<div class="muted-sm">${esc(f.uploaded_at)}</div></td>
+            <td><span class="pill ${f.scan_status === "CLEAN" ? "pill-ok" : "pill-warn"}">${esc(f.scan_status)}</span></td>
+            <td class="ta-right" style="white-space:nowrap;">
+              <button class="btn btn-xs btn-secondary" data-v-dl="${esc(f.filename)}">Pull</button>
+              <button class="btn btn-xs btn-ghost" data-v-hist="${esc(f.filename)}">History</button>
+            </td>
+          </tr>`
+          )
+          .join("")
+      : `<tr><td colspan="7" class="empty-cell">This repository is empty. Click <strong>Push File</strong> to upload the first file.</td></tr>`;
+
+    $("vault-files-tbody").querySelectorAll("[data-v-dl]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const fname = btn.getAttribute("data-v-dl");
+        if (!state.creds.deviceId || !state.creds.token) {
+          pushToast("Clearance Needed", "Enter your Device ID and Token above first.", "warning");
+          return;
+        }
+        const url = apiUrl(
+          `/api/hub/download?device_id=${encodeURIComponent(state.creds.deviceId)}&token=${encodeURIComponent(
+            state.creds.token
+          )}&repo=${encodeURIComponent(activeRepo.name)}&file=${encodeURIComponent(fname)}`
+        );
+        window.open(url, "_blank");
+      });
+    });
+
+    $("vault-files-tbody").querySelectorAll("[data-v-hist]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const fname = btn.getAttribute("data-v-hist");
+        const meta = files.find((x) => x.filename === fname);
+        if (meta) openVersionsModal(activeRepo.name, meta);
+      });
+    });
+
+    $("vault-quarantine-tbody").innerHTML = quarantined.length
+      ? quarantined
+          .map(
+            (q) => `
+          <tr>
+            <td class="mono-sm">${esc(q.time)}</td>
+            <td class="mono-sm">${esc(q.repo)}</td>
+            <td><strong>${esc(q.filename)}</strong> <span class="mono-sm">(${esc(q.size_human)})</span></td>
+            <td>${esc(q.device)}</td>
+            <td><span class="pill pill-crit">${esc(q.reason)}</span></td>
+          </tr>`
+          )
+          .join("")
+      : `<tr><td colspan="5" class="empty-cell">No files quarantined.</td></tr>`;
+
+    $("vault-audit-tbody").innerHTML = events.length
+      ? events
+          .slice(0, 30)
+          .map((e) => {
+            const sev = sevFromString(e.severity || e.outcome);
+            return `
+            <tr>
+              <td class="mono-sm">${esc(e.time)}</td>
+              <td>${esc(e.device)}</td>
+              <td class="mono-sm">${esc(e.repo)} / ${esc(e.file)}</td>
+              <td>${esc(e.action)}</td>
+              <td><span class="pill ${sev === "critical" ? "pill-crit" : sev === "success" ? "pill-ok" : "pill-slate"}">${esc(e.outcome)}</span></td>
+            </tr>`;
+          })
+          .join("")
+      : `<tr><td colspan="5" class="empty-cell">No vault audit events recorded.</td></tr>`;
+  }
+
+  function openVersionsModal(repoName, fileMeta) {
+    $("versions-title").textContent = `${fileMeta.filename} — Version History`;
+    $("versions-sub").textContent = `Repository: ${repoName} · Latest v${fileMeta.latest_version}`;
+    const versions = fileMeta.versions || [];
+    $("versions-body").innerHTML = `
+      <table class="data-table">
+        <thead><tr><th>Ver</th><th>Size</th><th>By</th><th>Message</th><th class="ta-right">Action</th></tr></thead>
+        <tbody>
+          ${versions
+            .map(
+              (v) => `
+            <tr>
+              <td><span class="pill ${v.version === fileMeta.latest_version ? "pill-info" : "pill-slate"}">v${v.version}</span></td>
+              <td class="mono-sm">${esc(v.size_human)}</td>
+              <td>${esc(v.uploaded_by)}<div class="muted-sm">${esc(v.uploaded_at)}</div></td>
+              <td>${esc(v.commit_message)}</td>
+              <td class="ta-right">
+                ${
+                  v.version === fileMeta.latest_version
+                    ? `<span class="muted-sm">Current</span>`
+                    : `<button class="btn btn-xs btn-secondary" data-rb-ver="${v.version}">Rollback</button>`
+                }
+              </td>
+            </tr>`
+            )
+            .join("")}
+        </tbody>
+      </table>`;
+    $("versions-body").querySelectorAll("[data-rb-ver]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const ver = Number(btn.getAttribute("data-rb-ver"));
+        try {
+          const resp = await apiPost("/api/hub/rollback", {
+            device_id: state.creds.deviceId,
+            token: state.creds.token,
+            repo: repoName,
+            filename: fileMeta.filename,
+            version: ver,
+          });
+          if (resp.state) state.hub = resp.state;
+          closeModal("modal-versions");
+          renderVault();
+          pushToast("Version Restored", `Rolled back ${fileMeta.filename} to v${ver}.`, "success");
+        } catch (err) {
+          pushToast("Rollback Denied", err.message, "critical");
+        }
+      });
+    });
+    openModal("modal-versions");
+  }
+
+  function collectUnifiedActivity() {
+    const out = [];
+    (state.sim?.events || []).forEach((e) => {
+      out.push({
+        time: e.time || "",
+        source: "lab",
+        sourceLabel: "Threat Lab",
+        actor: e.node_id || "SYSTEM",
+        severity: sevFromString(e.severity),
+        message: e.message || "",
+      });
+    });
+    (state.sim?.file_transfers || []).forEach((t) => {
+      out.push({
+        time: t.time || "",
+        source: "transfer",
+        sourceLabel: "Hub Transfer",
+        actor: t.device || "Hub",
+        severity: sevFromString(t.outcome),
+        message: `${t.action} ${t.file} (${t.size}) → ${t.outcome}`,
+      });
+    });
+    (state.real?.events || []).forEach((e) => {
+      out.push({
+        time: e.time || "",
+        source: "fleet",
+        sourceLabel: "Live Fleet",
+        actor: e.device_id || "Agent",
+        severity: sevFromString(e.severity),
+        message: e.message || "",
+      });
+    });
+    (state.hub?.events || []).forEach((e) => {
+      out.push({
+        time: e.time || "",
+        source: "vault",
+        sourceLabel: "Shared Vault",
+        actor: e.device || e.device_id || "Vault",
+        severity: sevFromString(e.severity || e.outcome),
+        message: `${e.action} ${e.repo}/${e.file} → ${e.outcome}`,
+      });
+    });
+    return out;
+  }
+
+  function renderActivityView() {
+    const q = ($("activity-search").value || "").trim().toLowerCase();
+    const src = $("activity-source-filter").value;
+    const sev = $("activity-sev-filter").value;
+
+    const rows = collectUnifiedActivity().filter((e) => {
+      if (src !== "all" && e.source !== src) return false;
+      if (sev !== "all" && e.severity !== sev) return false;
+      if (q && !`${e.message} ${e.actor} ${e.sourceLabel}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    $("activity-tbody").innerHTML = rows.length
+      ? rows
+          .slice(0, 120)
+          .map(
+            (e) => `
+          <tr>
+            <td class="mono-sm">${esc(e.time)}</td>
+            <td><span class="pill pill-slate">${esc(e.sourceLabel)}</span></td>
+            <td class="mono-sm">${esc(e.actor)}</td>
+            <td><span class="pill ${e.severity === "critical" ? "pill-crit" : e.severity === "warning" ? "pill-warn" : e.severity === "success" ? "pill-ok" : "pill-info"}">${esc(e.severity.toUpperCase())}</span></td>
+            <td>${esc(e.message)}</td>
+          </tr>`
+          )
+          .join("")
+      : `<tr><td colspan="5" class="empty-cell">No activity entries match your filters.</td></tr>`;
+  }
+
+  function renderReportsView() {
+    const mount = $("report-sheet-mount");
+    if (state.reportMode === "vault") {
+      const rep = state.hub?.report;
+      if (!rep) {
+        mount.innerHTML = `<div class="muted-sm">Vault report requires the central Python server.</div>`;
+        return;
+      }
+      mount.innerHTML = `
+        <div class="report-head">
+          <div>
+            <span class="eyebrow-tiny">Zero-Trust Storage Compliance</span>
+            <h2>Shared Vault Integrity Report</h2>
+            <p class="card-sub">Generated ${esc(rep.generated_at)}</p>
+          </div>
+          <span class="pill pill-ok">${esc(rep.vault_status)}</span>
+        </div>
+        <div class="report-grid-3">
+          <div class="report-box"><span>Repositories</span><strong>${esc(rep.total_repos)} Active Repos</strong></div>
+          <div class="report-box"><span>Tracked Files</span><strong>${esc(rep.total_files)} Versioned Files</strong></div>
+          <div class="report-box"><span>Quarantined Uploads</span><strong>${esc(rep.quarantined_uploads)} Blocked</strong></div>
+        </div>
+        <div class="split-2">
+          <div>
+            <h4 style="margin-bottom:8px;">Cleared Online Hosts (${rep.safe_devices_count})</h4>
+            ${rep.safe_devices?.length ? rep.safe_devices.map((d) => `<div class="compare-row"><span>${esc(d.label)} (${esc(d.ip)})</span><strong class="mono-sm">Risk ${d.risk}</strong></div>`).join("") : `<div class="muted-sm">No cleared online hosts right now.</div>`}
+          </div>
+          <div>
+            <h4 style="margin-bottom:8px;">Blocked / Flagged Hosts (${rep.blocked_devices_count})</h4>
+            ${rep.blocked_devices?.length ? rep.blocked_devices.map((d) => `<div class="compare-row"><span>${esc(d.label)} (${esc(d.status)})</span><strong class="mono-sm">Risk ${d.risk}</strong></div>`).join("") : `<div class="muted-sm">No hosts currently blocked.</div>`}
+          </div>
+        </div>`;
+      return;
+    }
+
+    const rep = state.sim?.report;
+    if (!rep) {
+      mount.innerHTML = `<div class="muted-sm">Loading report…</div>`;
+      return;
+    }
+    const comp = rep.comparison || { with_doomsday: {}, without_defense: {} };
+    mount.innerHTML = `
+      <div class="report-head">
+        <div>
+          <span class="eyebrow-tiny">Aegis Hub · Executive Security Containment</span>
+          <h2>Incident &amp; Containment Report</h2>
+          <p class="card-sub">Generated ${esc(rep.generated_at)} · Scenario: ${esc(String(rep.attack_type || "").toUpperCase())}</p>
+        </div>
+        <span class="pill ${rep.compromised_device?.isolated ? "pill-iso" : rep.compromised_device?.compromised ? "pill-crit" : "pill-ok"}">${esc(rep.containment_status)}</span>
+      </div>
+
+      <div class="report-grid-3">
+        <div class="report-box"><span>Hacker / C2 Access</span><strong>${esc(rep.hacker_access_status)}</strong></div>
+        <div class="report-box"><span>Project File Hub (${esc(rep.hub_ip)})</span><strong>${esc(rep.hub_status)}</strong></div>
+        <div class="report-box"><span>Peer Devices (1–3)</span><strong>${rep.peer_devices_safe ? "All Verified Safe" : "Check Peer Status"}</strong></div>
+      </div>
+
+      <div>
+        <h3 style="margin-bottom:10px;font-size:15px;">Inspected Endpoint Summary</h3>
+        <div class="report-box">
+          <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+            <strong>${esc(rep.compromised_device.label)} (${esc(rep.compromised_device.ip)})</strong>
+            <span class="mono-sm">Risk Score: ${esc(rep.compromised_device.risk_score)}/100</span>
+          </div>
+          <ul class="reason-list" style="margin-top:10px;">
+            ${(rep.compromised_device.reasons?.length ? rep.compromised_device.reasons : ["No active compromise indicators recorded."]).map((x) => `<li>${esc(x)}</li>`).join("")}
+          </ul>
+        </div>
+      </div>
+
+      <div>
+        <h3 style="margin-bottom:10px;font-size:15px;">Outcome Comparison</h3>
+        <div class="compare-grid">
+          <div class="compare-card good">
+            <h4>With Aegis Hub AI Defense</h4>
+            <div class="compare-row"><span>Hub Compromised</span><strong>${comp.with_doomsday.hub_compromised ? "Yes" : "No"}</strong></div>
+            <div class="compare-row"><span>Peers Infected</span><strong>${esc(comp.with_doomsday.peers_infected)}</strong></div>
+            <div class="compare-row"><span>Files Exfiltrated</span><strong>${esc(comp.with_doomsday.files_exfiltrated)}</strong></div>
+            <div class="compare-row"><span>Detection Time</span><strong class="mono-sm">${esc(comp.with_doomsday.detection_time_ms)} ms</strong></div>
+          </div>
+          <div class="compare-card bad">
+            <h4>Without Automated Containment</h4>
+            <div class="compare-row"><span>Hub Compromised</span><strong>${comp.without_defense.hub_compromised ? "Yes" : "No"}</strong></div>
+            <div class="compare-row"><span>Peers Infected</span><strong>${esc(comp.without_defense.peers_infected)}</strong></div>
+            <div class="compare-row"><span>Files Exfiltrated</span><strong>${esc(comp.without_defense.files_exfiltrated)}</strong></div>
+            <div class="compare-row"><span>Detection Time</span><strong>${esc(comp.without_defense.detection_time_ms)}</strong></div>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <h3 style="margin-bottom:10px;font-size:15px;">Peer Workstation Verification</h3>
+        <table class="data-table">
+          <thead><tr><th>Workstation</th><th>IP Address</th><th>Status</th><th>Risk Score</th></tr></thead>
+          <tbody>
+            ${(rep.peer_devices || []).map((p) => `<tr><td><strong>${esc(p.label)}</strong></td><td class="mono-sm">${esc(p.ip)}</td><td><span class="pill ${p.status === "safe" ? "pill-ok" : "pill-crit"}">${esc(String(p.status).toUpperCase())}</span></td><td class="mono-sm">${esc(p.risk_score)}/100</td></tr>`).join("")}
+          </tbody>
+        </table>
+      </div>`;
+  }
+
+  function renderAll() {
+    renderChrome();
+    renderArchDiagrams();
+    renderOverview();
+    renderLab();
+    renderFleet();
+    renderVault();
+    if (state.activeView === "activity") renderActivityView();
+    if (state.activeView === "reports") renderReportsView();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Modals & Forms
+  // ---------------------------------------------------------------------------
+  function openEnrollModal() {
+    $("enroll-result").classList.add("hidden");
+    $("form-enroll").reset();
+    $("enroll-auto-iso").checked = true;
+    openModal("modal-enroll");
+  }
+
+  function openPushModal() {
+    state.pendingPushFile = null;
+    $("push-file-label").textContent = "Click or drop a file to upload";
+    $("push-feedback").classList.add("hidden");
+    $("push-target-sub").textContent = `Target repository: ${state.selectedRepo || "—"}`;
+    openModal("modal-push");
+  }
+
+  // ---------------------------------------------------------------------------
+  // Data Polling Loop
+  // ---------------------------------------------------------------------------
+  function applySimState(simData) {
+    state.sim = simData;
+    ingestSimNotifications(simData?.notifications || []);
+  }
+
+  async function pollOnce() {
+    if (state.staticMode) {
+      state.clientSim.tick();
+      applySimState(state.clientSim.getState());
+    } else {
+      try {
+        const sim = await apiGet("/api/state");
+        applySimState(sim);
+      } catch (err) {
+        if (window.ClientNetworkSimulator && !state.clientSim) {
+          state.staticMode = true;
+          state.clientSim = new window.ClientNetworkSimulator();
+          applySimState(state.clientSim.getState());
+          pushToast("Standalone Demo Active", "Backend API unreachable — running in-browser Isolation Forest simulation.", "info");
+        }
+      }
+    }
+
+    // Best-effort poll for Real Fleet & Shared Vault
+    try {
+      const [real, hub] = await Promise.all([apiGet("/api/real/state"), apiGet("/api/hub/state")]);
+      state.real = real;
+      state.hub = hub;
+      ingestRealNotifications(real?.notifications || []);
+    } catch (_) {
+      // Quietly ignore if static hosting without a configured backend server URL
+    }
+
+    renderAll();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Event Wiring
+  // ---------------------------------------------------------------------------
+  function wireEvents() {
+    // Sidebar nav
+    document.querySelectorAll(".nav-item").forEach((btn) => {
+      btn.addEventListener("click", () => switchView(btn.dataset.view));
+    });
+    $("btn-sidebar-open").addEventListener("click", openMobileSidebar);
+    $("btn-sidebar-close").addEventListener("click", closeMobileSidebar);
+    $("sidebar-backdrop").addEventListener("click", closeMobileSidebar);
+
+    // Theme toggle
+    $("btn-theme-toggle").addEventListener("click", () => {
+      applyTheme(isDark() ? "light" : "dark");
+    });
+
+    // Header
+    $("topbar-cta").addEventListener("click", handleTopbarCta);
+    $("btn-alerts").addEventListener("click", () => {
+      state.unreadAlerts = 0;
+      renderAlertBadgeAndDrawer();
+      setDrawer("alerts-drawer", "alerts-backdrop", true);
+    });
+    $("btn-alerts-close").addEventListener("click", () => setDrawer("alerts-drawer", "alerts-backdrop", false));
+    $("alerts-backdrop").addEventListener("click", () => setDrawer("alerts-drawer", "alerts-backdrop", false));
+    $("btn-alerts-clear").addEventListener("click", () => {
+      state.unreadAlerts = 0;
+      state.alerts = [];
+      renderAlertBadgeAndDrawer();
+    });
+
+    $("btn-device-close").addEventListener("click", () => setDrawer("device-drawer", "device-backdrop", false));
+    $("device-backdrop").addEventListener("click", () => setDrawer("device-drawer", "device-backdrop", false));
+
+    // Close modals
+    document.querySelectorAll("[data-close-modal]").forEach((btn) => {
+      btn.addEventListener("click", () => closeModal(btn.getAttribute("data-close-modal")));
+    });
+    document.querySelectorAll(".modal-backdrop").forEach((bd) => {
+      bd.addEventListener("click", (e) => {
+        if (e.target === bd && bd.id !== "modal-playbook") closeModal(bd.id);
+      });
+    });
+
+    // Copy buttons
+    document.querySelectorAll("[data-copy-target]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const tgt = $(btn.getAttribute("data-copy-target"));
+        if (tgt) copyText(tgt.textContent, btn);
+      });
+    });
+
+    // Overview actions
+    $("ov-btn-simulate").addEventListener("click", async () => {
+      await doAttack("exfiltration");
+      switchView("lab");
+    });
+    $("ov-btn-open-lab").addEventListener("click", () => switchView("lab"));
+    $("ov-btn-enroll").addEventListener("click", () => {
+      switchView("fleet");
+      openEnrollModal();
+    });
+    $("ov-btn-report").addEventListener("click", () => switchView("reports"));
+    $("ov-btn-all-activity").addEventListener("click", () => switchView("activity"));
+    $("ov-btn-open-vault").addEventListener("click", () => switchView("vault"));
+    $("ov-arch-expand").addEventListener("click", () => switchView("lab"));
+    $("ov-arch-isolate").addEventListener("click", () => {
+      const t = targetNode(state.sim);
+      if (t) doIsolate(t.id);
+    });
+    $("ov-arch-resolve").addEventListener("click", () => {
+      const t = targetNode(state.sim);
+      if (t) doResolveWithPlaybook(t.id);
+    });
+
+    // Lab controls
+    $("btn-lab-attack").addEventListener("click", () => doAttack($("lab-scenario-select").value));
+    $("btn-lab-random").addEventListener("click", doRandomAttack);
+    $("btn-lab-demo").addEventListener("click", runGuidedDemo);
+    $("btn-lab-reset").addEventListener("click", doReset);
+    $("toggle-auto-isolate").addEventListener("change", async (e) => {
+      const next = await apiPost("/api/auto-isolate", { enabled: e.target.checked });
+      applySimState(next);
+      renderAll();
+    });
+    $("lab-banner-isolate").addEventListener("click", () => {
+      const t = targetNode(state.sim);
+      if (t) doIsolate(t.id);
+    });
+    $("lab-banner-resolve").addEventListener("click", () => {
+      const t = targetNode(state.sim);
+      if (t) doResolveWithPlaybook(t.id);
+    });
+    $("lab-banner-report").addEventListener("click", () => {
+      state.reportMode = "sim";
+      switchView("reports");
+    });
+
+    // Inspector actions
+    $("insp-btn-isolate").addEventListener("click", () => {
+      const node = nodeMap(state.sim)[state.selectedNodeId] || targetNode(state.sim);
+      if (!node) return;
+      if (node.isolated) doRestore(node.id);
+      else doIsolate(node.id);
+    });
+    $("insp-btn-resolve").addEventListener("click", () => {
+      const node = nodeMap(state.sim)[state.selectedNodeId] || targetNode(state.sim);
+      if (node) doResolveWithPlaybook(node.id);
+    });
+    $("insp-btn-report").addEventListener("click", () => {
+      state.reportMode = "sim";
+      switchView("reports");
+    });
+
+    // Lens toggle (Architecture Flow vs 133-Node Cluster Matrix)
+    document.querySelectorAll("[data-lens]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.lens = btn.dataset.lens;
+        document.querySelectorAll("[data-lens]").forEach((b) => b.classList.toggle("active", b === btn));
+        const isMatrix = state.lens === "matrix";
+        $("lab-arch-mount").classList.toggle("hidden", isMatrix);
+        $("lab-matrix-wrap").classList.toggle("hidden", !isMatrix);
+        $("matrix-tools").hidden = !isMatrix;
+        if (isMatrix) {
+          requestAnimationFrame(() => {
+            fitClusterMatrix();
+            renderClusterMatrix();
+          });
+        }
+      });
+    });
+
+    $("matrix-search").addEventListener("input", (e) => {
+      state.matrix.search = e.target.value;
+      renderClusterMatrix();
+    });
+    $("matrix-risk-filter").addEventListener("change", (e) => {
+      state.matrix.riskFilter = e.target.value;
+      renderClusterMatrix();
+    });
+    $("btn-matrix-reset-view").addEventListener("click", () => {
+      fitClusterMatrix();
+      renderClusterMatrix();
+    });
+
+    // Cluster Canvas pan/zoom/pick
+    const c = $("cluster-canvas");
+    c.addEventListener("mousedown", (e) => {
+      state.matrix.dragging = true;
+      state.matrix.dragMoved = false;
+      state.matrix.dragStartX = e.clientX - state.matrix.panX;
+      state.matrix.dragStartY = e.clientY - state.matrix.panY;
+    });
+    window.addEventListener("mousemove", (e) => {
+      if (state.matrix.dragging) {
+        const nx = e.clientX - state.matrix.dragStartX;
+        const ny = e.clientY - state.matrix.dragStartY;
+        if (Math.hypot(nx - state.matrix.panX, ny - state.matrix.panY) > 3) {
+          state.matrix.dragMoved = true;
+        }
+        state.matrix.panX = nx;
+        state.matrix.panY = ny;
+        renderClusterMatrix();
+        return;
+      }
+      if (state.activeView === "lab" && state.lens === "matrix") {
+        const rect = c.getBoundingClientRect();
+        if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
+          const hit = pickMatrixNode(e.clientX, e.clientY);
+          const tip = $("matrix-tooltip");
+          if (hit) {
+            tip.classList.remove("hidden");
+            tip.style.left = `${Math.min(rect.width - 190, e.clientX - rect.left + 12)}px`;
+            tip.style.top = `${Math.max(8, e.clientY - rect.top - 52)}px`;
+            tip.innerHTML = `<strong>${esc(hit.label)}</strong><span>${esc(hit.ip)} · Risk ${hit.risk_score}/100</span>`;
+          } else {
+            tip.classList.add("hidden");
+          }
+        }
+      }
+    });
+    window.addEventListener("mouseup", (e) => {
+      if (!state.matrix.dragging) return;
+      state.matrix.dragging = false;
+      if (!state.matrix.dragMoved) {
+        const hit = pickMatrixNode(e.clientX, e.clientY);
+        if (hit) {
+          state.selectedNodeId = hit.id;
+          renderInspector();
+          renderClusterMatrix();
+        }
+      }
+    });
+    c.addEventListener(
+      "wheel",
+      (e) => {
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.1 : 0.9;
+        const rect = c.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const my = e.clientY - rect.top;
+        const nextZoom = Math.min(2.6, Math.max(0.5, state.matrix.zoom * factor));
+        state.matrix.panX = mx - (mx - state.matrix.panX) * (nextZoom / state.matrix.zoom);
+        state.matrix.panY = my - (my - state.matrix.panY) * (nextZoom / state.matrix.zoom);
+        state.matrix.zoom = nextZoom;
+        renderClusterMatrix();
+      },
+      { passive: false }
+    );
+
+    // Live Fleet
+    $("btn-open-enroll").addEventListener("click", openEnrollModal);
+    $("toggle-auto-defend").addEventListener("change", async (e) => {
+      try {
+        state.real = await apiPost("/api/real/auto-defend", { enabled: e.target.checked });
+        renderFleet();
+      } catch (err) {
+        pushToast("Toggle Failed", err.message, "critical");
+      }
+    });
+    $("btn-apply-server-url").addEventListener("click", () => {
+      state.serverBase = ($("fleet-server-url").value || "").trim().replace(/\/+$/, "");
+      localStorage.setItem("aegis_server_base", state.serverBase);
+      pollOnce();
+    });
+    $("form-enroll").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        const res = await apiPost("/api/real/enroll", {
+          name: $("enroll-name").value,
+          role: $("enroll-role").value,
+          auto_isolate: $("enroll-auto-iso").checked,
+          server_url: state.serverBase || window.location.origin,
+        });
+        if (res.state) state.real = res.state;
+        $("cred-device-id").textContent = res.device_id;
+        $("cred-token").textContent = res.token;
+        $("cmd-std").textContent = res.install_command;
+        $("cmd-test").textContent = res.test_anomaly_command;
+        $("cmd-fw").textContent = res.enforce_command;
+        $("enroll-result").classList.remove("hidden");
+        renderAll();
+      } catch (err) {
+        pushToast("Enrollment Error", err.message, "critical");
+      }
+    });
+
+    // Shared Vault
+    $("form-clearance").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const deviceId = $("vault-cred-id").value.trim();
+      const token = $("vault-cred-token").value.trim();
+      state.creds.deviceId = deviceId;
+      state.creds.token = token;
+      sessionStorage.setItem("aegis_cred_id", deviceId);
+      sessionStorage.setItem("aegis_cred_token", token);
+      try {
+        const res = await apiPost("/api/hub/clearance", { device_id: deviceId, token });
+        state.creds.cleared = true;
+        state.creds.message = res.message || `Cleared (${res.device_label || deviceId})`;
+        pushToast("Clearance Verified", state.creds.message, "success");
+      } catch (err) {
+        state.creds.cleared = false;
+        state.creds.message = err.message || "Clearance denied";
+        pushToast("Access Denied", state.creds.message, "warning");
+      }
+      renderVault();
+    });
+
+    document.querySelectorAll("[data-vtab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.vaultTab = btn.dataset.vtab;
+        document.querySelectorAll("[data-vtab]").forEach((b) => b.classList.toggle("active", b === btn));
+        document.querySelectorAll(".vtab-panel").forEach((p) => p.classList.toggle("active", p.id === `vtab-${state.vaultTab}`));
+      });
+    });
+
+    $("btn-new-repo").addEventListener("click", () => openModal("modal-repo"));
+    $("form-repo").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        const res = await apiPost("/api/hub/repos", {
+          name: $("repo-name").value,
+          description: $("repo-desc").value,
+        });
+        state.hub = res.repos ? res : res.state || state.hub;
+        state.selectedRepo = $("repo-name").value.trim().toLowerCase().replace(/\s+/g, "-");
+        closeModal("modal-repo");
+        $("form-repo").reset();
+        renderVault();
+        pushToast("Repository Created", `Created '${state.selectedRepo}'.`, "success");
+      } catch (err) {
+        pushToast("Repo Creation Error", err.message, "critical");
+      }
+    });
+
+    $("btn-open-push").addEventListener("click", openPushModal);
+    $("btn-vault-report").addEventListener("click", () => {
+      state.reportMode = "vault";
+      document.querySelectorAll("[data-report-mode]").forEach((b) => b.classList.toggle("active", b.dataset.reportMode === "vault"));
+      switchView("reports");
+    });
+    $("btn-vault-bulk-test").addEventListener("click", async () => {
+      const devId = state.creds.deviceId || state.real?.devices?.[0]?.device_id || "real-dev-1";
+      try {
+        state.hub = await apiPost("/api/hub/test-bulk-pull", { device_id: devId, repo: state.selectedRepo });
+        renderAll();
+        pushToast("Bulk-Pull Anomaly Triggered", `Tested abnormal bulk archive pull on ${devId}.`, "warning");
+      } catch (err) {
+        pushToast("Bulk Test Failed", err.message, "critical");
+      }
+    });
+
+    const dz = $("push-dropzone");
+    $("push-file-input").addEventListener("change", (e) => {
+      const f = e.target.files?.[0];
+      if (f) {
+        state.pendingPushFile = f;
+        $("push-file-label").textContent = `${f.name} (${(f.size / 1024).toFixed(1)} KB)`;
+      }
+    });
+    dz.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dz.classList.add("dragover");
+    });
+    dz.addEventListener("dragleave", () => dz.classList.remove("dragover"));
+    dz.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dz.classList.remove("dragover");
+      const f = e.dataTransfer?.files?.[0];
+      if (f) {
+        state.pendingPushFile = f;
+        $("push-file-label").textContent = `${f.name} (${(f.size / 1024).toFixed(1)} KB)`;
+      }
+    });
+
+    $("form-push").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fb = $("push-feedback");
+      if (!state.pendingPushFile) {
+        fb.className = "alert-inline";
+        fb.textContent = "Choose a file first.";
+        fb.classList.remove("hidden");
+        return;
+      }
+      try {
+        const content_b64 = await fileToBase64(state.pendingPushFile);
+        const res = await apiPost("/api/hub/push", {
+          device_id: state.creds.deviceId,
+          token: state.creds.token,
+          repo: state.selectedRepo,
+          filename: state.pendingPushFile.name,
+          commit_message: $("push-commit-msg").value,
+          content_b64,
+        });
+        if (res.state) state.hub = res.state;
+        closeModal("modal-push");
+        renderAll();
+        pushToast("File Pushed", `${state.pendingPushFile.name} passed malware scan and saved.`, "success");
+      } catch (err) {
+        fb.className = "alert-inline";
+        fb.textContent = err.message || "Upload blocked";
+        fb.classList.remove("hidden");
+        if (err.data?.state) state.hub = err.data.state;
+        renderAll();
+      }
+    });
+
+    // Activity filters
+    $("activity-search").addEventListener("input", renderActivityView);
+    $("activity-source-filter").addEventListener("change", renderActivityView);
+    $("activity-sev-filter").addEventListener("change", renderActivityView);
+
+    // Reports
+    document.querySelectorAll("[data-report-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.reportMode = btn.dataset.reportMode;
+        document.querySelectorAll("[data-report-mode]").forEach((b) => b.classList.toggle("active", b === btn));
+        renderReportsView();
+      });
+    });
+    $("btn-print-report").addEventListener("click", () => window.print());
+    $("btn-export-report-json").addEventListener("click", () => {
+      const payload = state.reportMode === "vault" ? state.hub?.report : state.sim?.report;
+      if (!payload) return;
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `aegis-${state.reportMode}-report.json`;
+      a.click();
+    });
+
+    // Resize redraw
+    window.addEventListener("resize", () => {
+      if (state.activeView === "lab") {
+        renderTelemetryChart();
+        if (state.lens === "matrix") {
+          fitClusterMatrix();
+          renderClusterMatrix();
+        }
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Init
+  // ---------------------------------------------------------------------------
+  wireEvents();
+  pollOnce();
+  state.polling = setInterval(pollOnce, 1800);
+})();

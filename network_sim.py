@@ -347,7 +347,6 @@ class NetworkSimulator:
                 self.auto_isolate
                 and self.scenario_stage == "attack_detected"
                 and self.attack_started_at is not None
-                and (now - self.attack_started_at) >= 2.2
             ):
                 self._isolate_internal(self.active_target_id, automatic=True)
 
@@ -452,6 +451,12 @@ class NetworkSimulator:
             # Clean any prior attack state first
             self._clear_attack_flags_silently()
 
+            aliases = {
+                "lateral_worm": "worm",
+                "brute_force": "bruteforce",
+                "ddos_flood": "ddos",
+            }
+            scenario = aliases.get(scenario, scenario)
             scenario = scenario if scenario in ("exfiltration", "worm", "bruteforce", "ddos") else "exfiltration"
             self.active_attack_type = scenario
             self.attack_started_at = time.time()
@@ -556,13 +561,29 @@ class NetworkSimulator:
                     edge["status"] = "attack"
 
             self._add_event(target_id, f"AI/ML ALERT [{scenario.upper()}]: {msg}", "critical")
-            self._push_notification(
-                title=title,
-                message=msg,
-                severity="critical",
-                node_id=target_id,
-                action="auto_isolating" if self.auto_isolate else "manual_isolate",
-            )
+            if self.auto_isolate and target_id not in ("project-hub", "hacker-c2"):
+                self._isolate_internal(target_id, automatic=True, notify=False)
+                short_summary = {
+                    "exfiltration": f"{target['label']} hit 486 req/min (88.4 MB/s). AI simultaneously isolated it — Hub egress & C2 tunnel cut.",
+                    "worm": f"{target['label']} probed SMB/SSH on Devices 1–3. AI simultaneously isolated it — lateral spread blocked.",
+                    "bruteforce": f"{target['label']} sent 88 failed logins/min. AI simultaneously isolated it — Hub login protected.",
+                    "ddos": f"{target['label']} hit by 640 req/min (132.5 MB/s) flood. AI simultaneously isolated it — flood sinkholed at edge.",
+                }.get(scenario, f"{target['label']} flagged critical and simultaneously isolated by AI Defense.")
+                self._push_notification(
+                    title=f"{title} — Auto-Isolated",
+                    message=short_summary,
+                    severity="critical",
+                    node_id=target_id,
+                    action="view_report",
+                )
+            else:
+                self._push_notification(
+                    title=title,
+                    message=msg,
+                    severity="critical",
+                    node_id=target_id,
+                    action="isolate_prompt",
+                )
             return self.get_state()
 
     def trigger_device4_attack(self) -> Dict[str, Any]:
@@ -623,7 +644,7 @@ class NetworkSimulator:
         }
         return copy_by_scenario.get(self.active_attack_type, generic)
 
-    def _isolate_internal(self, node_id: str, automatic: bool = False) -> None:
+    def _isolate_internal(self, node_id: str, automatic: bool = False, notify: bool = True) -> None:
         node = self.nodes.get(node_id)
         if not node or node_id in ("project-hub", "hacker-c2"):
             return
@@ -654,13 +675,14 @@ class NetworkSimulator:
         mode_txt = "AUTO-ISOLATED by AI Defense" if automatic else "ISOLATED by Operator"
         iso_copy = self._scenario_copy(node, mode_txt)
         self._add_event(node_id, iso_copy["event_msg"], "warning")
-        self._push_notification(
-            title=iso_copy["title"],
-            message=iso_copy["toast_msg"],
-            severity="warning",
-            node_id=node_id,
-            action="view_report",
-        )
+        if notify:
+            self._push_notification(
+                title=iso_copy["title"],
+                message=iso_copy["toast_msg"],
+                severity="warning",
+                node_id=node_id,
+                action="view_report",
+            )
 
     def isolate_node(self, node_id: str) -> Dict[str, Any]:
         with self._lock:
@@ -765,13 +787,23 @@ class NetworkSimulator:
                 f"AI/ML ALERT: Unusual outbound surge detected on {node['label']} (Risk {node['risk_score']}/100).",
                 "critical",
             )
-            self._push_notification(
-                title=f"Anomaly Detected: {node['label']}",
-                message=f"ML Isolation Forest flagged {node['label']} ({node['ip']}) with risk {node['risk_score']}/100.",
-                severity="critical",
-                node_id=target_id,
-                action="manual_isolate",
-            )
+            if self.auto_isolate:
+                self._isolate_internal(target_id, automatic=True, notify=False)
+                self._push_notification(
+                    title=f"Anomaly Detected & Auto-Isolated: {node['label']}",
+                    message=f"ML Isolation Forest flagged {node['label']} ({node['ip']}) with risk {node['risk_score']}/100 and simultaneously quarantined it.",
+                    severity="critical",
+                    node_id=target_id,
+                    action="view_report",
+                )
+            else:
+                self._push_notification(
+                    title=f"Anomaly Detected: {node['label']}",
+                    message=f"ML Isolation Forest flagged {node['label']} ({node['ip']}) with risk {node['risk_score']}/100.",
+                    severity="critical",
+                    node_id=target_id,
+                    action="isolate_prompt",
+                )
             return self.get_state()
 
     def reset_simulation(self) -> Dict[str, Any]:
@@ -814,6 +846,10 @@ class NetworkSimulator:
                 f"Automated AI Isolation {'ENABLED' if self.auto_isolate else 'DISABLED'}.",
                 "info",
             )
+            if self.auto_isolate:
+                for nid, node in self.nodes.items():
+                    if node["compromised"] and not node["isolated"] and nid not in ("project-hub", "hacker-c2"):
+                        self._isolate_internal(nid, automatic=True)
             return self.get_state()
 
     def get_security_report(self) -> Dict[str, Any]:
