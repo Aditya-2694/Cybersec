@@ -148,9 +148,6 @@
   --shadow-lg: 0 20px 56px rgba(0, 0, 0, 0.56), 0 4px 12px rgba(0, 0, 0, 0.32);
 }
 
-:root[data-theme="dark"] .brand-shield-fill { fill: #f3f2ee; }
-:root[data-theme="dark"] .brand-shield-check { stroke: #111113; }
-
 .theme-toggle-btn .icon-sun { display: none; }
 .theme-toggle-btn .icon-moon { display: block; }
 :root[data-theme="dark"] .theme-toggle-btn .icon-sun { display: block; }
@@ -238,14 +235,23 @@ a {
 }
 
 .brand-mark {
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   border-radius: 9px;
   background: var(--bg);
   border: 1px solid var(--line);
+  overflow: hidden;
+  padding: 0;
   display: grid;
   place-items: center;
   flex-shrink: 0;
+}
+
+.brand-logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .brand-copy {
