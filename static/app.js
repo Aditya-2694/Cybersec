@@ -859,68 +859,126 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Light-Mode 133-Node Cluster Matrix Canvas (Completely New Layout!)
+  // 133-Node Organic Dual-Hub Radial Fan Layout (keeps existing Kucing colors)
   // ---------------------------------------------------------------------------
   function buildClusterLayout(nodes) {
-    const groups = {
-      "fan-a": { title: "Core Cluster A", x: 24, y: 30, w: 274, h: 362, cols: 7, nodes: [] },
-      "fan-b": { title: "Core Cluster B", x: 318, y: 30, w: 274, h: 362, cols: 7, nodes: [] },
-      "fan-c": { title: "Edge Gateway C", x: 612, y: 30, w: 320, h: 150, cols: 8, nodes: [] },
-      bridge: { title: "Relay & Bridge", x: 612, y: 202, w: 156, h: 190, cols: 3, nodes: [] },
-      infra: { title: "Cloud & Infra", x: 782, y: 202, w: 150, h: 190, cols: 3, nodes: [] },
-      "project-core": { title: "Project File Hub Zone", x: 952, y: 30, w: 222, h: 362, cols: 1, nodes: [] },
+    // World origin shift so the full dual-hub silhouette sits cleanly inside 0..1310 x 0..690
+    const OX = 135;
+    const OY = 68;
+    const pt = (x, y) => ({ x: x - OX, y: y - OY });
+
+    // Dual-hub barbell centers (exact silhouette from reference structure)
+    const hubA = { x: 340, y: 265 };
+    const hubB = { x: 580, y: 560 };
+    const hubC = { x: 935, y: 220 };
+
+    // Axis A -> B and perpendicular ribbon vector for the slanted shared bridge
+    const dx = hubB.x - hubA.x;
+    const dy = hubB.y - hubA.y;
+    const len = Math.hypot(dx, dy);
+    const ux = dx / len;
+    const uy = dy / len;
+    const vx = -uy;
+    const vy = ux;
+    const midX = (hubA.x + hubB.x) / 2;
+    const midY = (hubA.y + hubB.y) / 2;
+
+    const coords = new Map();
+    const setPos = (id, x, y, r, opts = {}) => {
+      const p = pt(x, y);
+      coords.set(id, { lx: p.x, ly: p.y, r, ...opts });
     };
 
-    nodes.forEach((n) => {
-      const key = groups[n.cluster] ? n.cluster : "infra";
-      groups[key].nodes.push(n);
-    });
+    // Core hubs & right-side infrastructure / project mesh
+    setPos("core-hub-a", hubA.x, hubA.y, 11.2, { isCore: true, isHub: true, showLabel: false, labelDir: "above" });
+    setPos("core-hub-b", hubB.x, hubB.y, 11.2, { isCore: true, isHub: true, showLabel: false, labelDir: "below" });
+    setPos("core-hub-c", hubC.x, hubC.y, 9.2, { isCore: true, isHub: true, showLabel: true, labelText: "Edge Gateway C", labelDir: "right" });
 
-    const layoutNodes = [];
-    const layoutZones = [];
-
-    Object.entries(groups).forEach(([key, g]) => {
-      layoutZones.push({ key, title: g.title, x: g.x, y: g.y, w: g.w, h: g.h, count: g.nodes.length });
-      if (key === "project-core") {
-        // Explicit neat vertical list: circle on left, label cleanly to the right (zero line-text overlap!)
-        const order = ["project-hub", "device-1", "device-2", "device-3", "device-4", "hacker-c2"];
-        const sorted = [...g.nodes].sort((a, b) => {
-          const ia = order.indexOf(a.id);
-          const ib = order.indexOf(b.id);
-          return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
-        });
-        sorted.forEach((n, idx) => {
-          layoutNodes.push({
-            ...n,
-            lx: g.x + 34,
-            ly: g.y + 68 + idx * 50,
-            r: n.id === "project-hub" ? 12.5 : 9.5,
-            isCore: true,
-          });
-        });
-      } else {
-        const padX = 24;
-        const padTop = 48;
-        const padBot = 18;
-        const cols = Math.max(1, g.cols);
-        const rows = Math.max(1, Math.ceil(g.nodes.length / cols));
-        const cellW = (g.w - padX * 2) / cols;
-        const cellH = Math.min(34, (g.h - padTop - padBot) / rows);
-        g.nodes.forEach((n, idx) => {
-          const c = idx % cols;
-          const r = Math.floor(idx / cols);
-          layoutNodes.push({
-            ...n,
-            lx: g.x + padX + c * cellW + cellW / 2,
-            ly: g.y + padTop + r * cellH + cellH / 2,
-            r: n.id.startsWith("core-hub") ? 10 : 6.8,
-            isCore: false,
-          });
-        });
+    // Fan A: 46 leaf nodes in 3 concentric upper-left arcs around Core Hub Alpha
+    const fanARings = [
+      [88, 10, 108, 322],
+      [126, 16, 100, 330],
+      [164, 20, 95, 336],
+    ];
+    let aIdx = 1;
+    for (const [radius, count, degStart, degEnd] of fanARings) {
+      for (let i = 0; i < count; i++) {
+        const ang = ((degStart + (degEnd - degStart) * (i / Math.max(count - 1, 1))) * Math.PI) / 180;
+        setPos(`net-a-${aIdx}`, hubA.x + radius * Math.cos(ang), hubA.y + radius * Math.sin(ang), 6.8);
+        aIdx++;
       }
+    }
+
+    // Slanted shared bridge ribbon: 24 nodes (3 rows x 8 cols) connected to BOTH Hub A & Hub B
+    let brIdx = 1;
+    for (let row = 0; row < 3; row++) {
+      for (let col = 0; col < 8; col++) {
+        const offU = (row - 1) * 27;
+        const offV = (col - 3.5) * 30;
+        setPos(
+          `bridge-${brIdx}`,
+          midX + offU * ux + offV * vx,
+          midY + offU * uy + offV * vy,
+          6.8
+        );
+        brIdx++;
+      }
+    }
+
+    // Fan B: 36 leaf nodes in 3 concentric lower arcs around Core Hub Beta
+    const fanBRings = [
+      [88, 10, -42, 172],
+      [126, 14, -48, 180],
+      [164, 12, -35, 168],
+    ];
+    let bIdx = 1;
+    for (const [radius, count, degStart, degEnd] of fanBRings) {
+      for (let i = 0; i < count; i++) {
+        const ang = ((degStart + (degEnd - degStart) * (i / Math.max(count - 1, 1))) * Math.PI) / 180;
+        setPos(`net-b-${bIdx}`, hubB.x + radius * Math.cos(ang), hubB.y + radius * Math.sin(ang), 6.8);
+        bIdx++;
+      }
+    }
+
+    // Fan C: 14 cloud nodes radiating upward from Edge Gateway C (upper-right fan)
+    for (let i = 0; i < 14; i++) {
+      const ring = i % 2;
+      const k = Math.floor(i / 2);
+      const rad = ring === 0 ? 86 : 120;
+      const deg = ring === 0 ? -148 + (116 * k) / 6 : -140 + (100 * k) / 6;
+      const ang = (deg * Math.PI) / 180;
+      setPos(`cloud-c-${i + 1}`, hubC.x + rad * Math.cos(ang), hubC.y + rad * Math.sin(ang), 6.4);
+    }
+
+    // Mid-bridge & right-side structured network graph
+    setPos("dev-nat", 725, 295, 9.2, { isCore: true, showLabel: true, labelText: "Dev NAT", labelDir: "above" });
+    setPos("device-1", 870, 355, 9.2, { isCore: true, showLabel: true, labelText: "Device 1", labelDir: "left" });
+    setPos("device-2", 855, 480, 9.2, { isCore: true, showLabel: true, labelText: "Device 2", labelDir: "left" });
+    setPos("device-3", 945, 575, 9.2, { isCore: true, showLabel: true, labelText: "Device 3", labelDir: "below" });
+    setPos("project-hub", 980, 440, 12.6, { isCore: true, isHub: true, showLabel: true, labelText: "Project File Hub", labelDir: "above" });
+    setPos("device-4", 1085, 430, 9.6, { isCore: true, showLabel: true, labelText: "Device 4", labelDir: "right" });
+    setPos("dev-internet-a", 1145, 315, 9.6, { isCore: true, showLabel: true, labelText: "Dev Internet A", labelDir: "above" });
+    setPos("dev-vpc", 1165, 505, 11.4, { isCore: true, showLabel: true, labelText: "Development VPC", labelDir: "below" });
+    setPos("dev-internet-b", 1285, 535, 9.6, { isCore: true, showLabel: true, labelText: "Dev Internet B", labelDir: "below" });
+    setPos("hacker-c2", 1325, 340, 9.6, { isCore: true, showLabel: true, labelText: "External C2", labelDir: "above" });
+
+    const layoutNodes = nodes.map((n) => {
+      const mapped = coords.get(n.id);
+      if (mapped) {
+        return { ...n, ...mapped };
+      }
+      // Fallback for any unexpected extra node id using backend coordinates
+      return {
+        ...n,
+        lx: (n.x || 700) - OX,
+        ly: (n.y || 380) - OY,
+        r: n.id === "project-hub" || n.id.startsWith("core-hub") ? 11 : 6.8,
+        isCore: Boolean(n.is_project_core),
+        showLabel: false,
+      };
     });
 
-    return { layoutNodes, layoutZones };
+    return { layoutNodes, layoutZones: [] };
   }
 
   function fitClusterMatrix() {
@@ -928,13 +986,46 @@
     if (!canvas) return;
     const rect = canvas.parentElement.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
-    const worldW = 1204;
-    const worldH = 424;
-    const s = Math.min(rect.width / worldW, rect.height / worldH) * 0.96;
+    const worldW = 1310;
+    const worldH = 690;
+    const s = Math.min(rect.width / worldW, rect.height / worldH) * 0.94;
     state.matrix.zoom = s;
     state.matrix.panX = (rect.width - worldW * s) / 2;
     state.matrix.panY = (rect.height - worldH * s) / 2;
     state.matrix.initialized = true;
+  }
+
+  function drawNodeTag(ctx, n, text, bg, fg, dir = "above", border = null) {
+    ctx.font = "700 10.5px 'Plus Jakarta Sans', sans-serif";
+    const tw = ctx.measureText(text).width;
+    const padX = 5.5;
+    const h = 17;
+    let bx = n.lx - tw / 2 - padX;
+    let by = n.ly - n.r - h - 7;
+
+    if (dir === "below") {
+      by = n.ly + n.r + 7;
+    } else if (dir === "left") {
+      bx = n.lx - n.r - tw - padX * 2 - 7;
+      by = n.ly - h / 2;
+    } else if (dir === "right") {
+      bx = n.lx + n.r + 7;
+      by = n.ly - h / 2;
+    } else if (dir === "below-right") {
+      bx = n.lx - 6;
+      by = n.ly + n.r + 7;
+    }
+
+    roundRect(ctx, bx, by, tw + padX * 2, h, 4);
+    ctx.fillStyle = bg;
+    ctx.fill();
+    if (border) {
+      ctx.strokeStyle = border;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    ctx.fillStyle = fg;
+    ctx.fillText(text, bx + padX, by + 12.1);
   }
 
   function renderClusterMatrix() {
@@ -966,70 +1057,76 @@
     ctx.translate(state.matrix.panX, state.matrix.panY);
     ctx.scale(state.matrix.zoom, state.matrix.zoom);
 
-    // 1. Draw subtle architectural zone cards
     const dark = isDark();
-    layoutZones.forEach((z) => {
-      ctx.fillStyle =
-        z.key === "project-core"
-          ? dark ? "#191920" : "#FFFFFF"
-          : dark ? "rgba(25,25,31,0.72)" : "rgba(255,255,255,0.72)";
-      ctx.strokeStyle =
-        z.key === "project-core"
-          ? dark ? "rgba(165,180,252,0.34)" : "#C7D2FE"
-          : dark ? "#2E2E37" : "#E4E1D9";
-      ctx.lineWidth = z.key === "project-core" ? 1.8 : 1.2;
-      roundRect(ctx, z.x, z.y, z.w, z.h, 14);
-      ctx.fill();
-      ctx.stroke();
+    const q = state.matrix.search.trim().toLowerCase();
+    const rf = state.matrix.riskFilter;
 
-      ctx.fillStyle = dark ? "#B9B7AE" : "#504F4A";
-      ctx.font = "700 11px 'Plus Jakarta Sans', sans-serif";
-      ctx.fillText(z.title.toUpperCase(), z.x + 14, z.y + 22);
+    const isNodeMatch = (n) => {
+      if (q && !`${n.label} ${n.ip} ${n.id}`.toLowerCase().includes(q)) return false;
+      if (rf === "warn" && n.risk_score < 40) return false;
+      if (rf === "crit" && n.risk_score < 70) return false;
+      if (rf === "iso" && !n.isolated) return false;
+      return true;
+    };
 
-      ctx.fillStyle = dark ? "#7A7870" : "#9C988E";
-      ctx.font = "600 10px 'JetBrains Mono', monospace";
-      const cnt = `${z.count}`;
-      ctx.fillText(cnt, z.x + z.w - 14 - ctx.measureText(cnt).width, z.y + 22);
-    });
+    const matchMap = {};
+    layoutNodes.forEach((n) => (matchMap[n.id] = isNodeMatch(n)));
 
-    // 2. Draw highlighted edges only (attack / blocked / core links) so canvas stays razor clean
-    (state.sim.edges || []).forEach((e) => {
+    // 1. Draw full organic radial fan & bridge edges (subtle slate; no boxes!)
+    const edges = state.sim.edges || [];
+    edges.forEach((e) => {
+      if (e.kind === "attack" && e.status === "dormant") return;
+      if (e.status === "attack" || e.status === "blocked") return; // drawn on top pass
       const a = posMap[e.source];
       const b = posMap[e.target];
       if (!a || !b) return;
-      const isHighlight = e.status === "attack" || e.status === "blocked" || (a.isCore && b.isCore);
-      if (!isHighlight) return;
+      const anyMatch = matchMap[a.id] && matchMap[b.id];
+      ctx.beginPath();
+      ctx.moveTo(a.lx, a.ly);
+      ctx.lineTo(b.lx, b.ly);
+      if (e.kind === "bridge") {
+        ctx.strokeStyle = dark ? "rgba(148,163,184,0.34)" : "rgba(71,85,105,0.32)";
+        ctx.lineWidth = 1.05;
+      } else if (e.kind === "infra" || e.kind === "project") {
+        ctx.strokeStyle = dark ? "rgba(148,163,184,0.44)" : "rgba(71,85,105,0.42)";
+        ctx.lineWidth = 1.3;
+      } else {
+        ctx.strokeStyle = dark ? "rgba(148,163,184,0.25)" : "rgba(100,116,139,0.23)";
+        ctx.lineWidth = 0.95;
+      }
+      ctx.globalAlpha = anyMatch ? 1 : 0.14;
+      ctx.setLineDash([]);
+      ctx.stroke();
+    });
+
+    // 2. Highlighted attack / blocked edges on top
+    edges.forEach((e) => {
+      if (e.status !== "attack" && e.status !== "blocked") return;
+      const a = posMap[e.source];
+      const b = posMap[e.target];
+      if (!a || !b) return;
+      ctx.globalAlpha = 1;
       ctx.beginPath();
       ctx.moveTo(a.lx, a.ly);
       ctx.lineTo(b.lx, b.ly);
       if (e.status === "attack") {
         ctx.strokeStyle = dark ? "#FB7185" : "#E11D48";
-        ctx.lineWidth = 2.4;
+        ctx.lineWidth = 2.6;
         ctx.setLineDash([6, 4]);
-      } else if (e.status === "blocked") {
-        ctx.strokeStyle = dark ? "#818CF8" : "#4F46E5";
-        ctx.lineWidth = 1.9;
-        ctx.setLineDash([4, 4]);
       } else {
-        ctx.strokeStyle = dark ? "#383844" : "#D4D0C7";
-        ctx.lineWidth = 1.1;
-        ctx.setLineDash([]);
+        ctx.strokeStyle = dark ? "#818CF8" : "#4F46E5";
+        ctx.lineWidth = 2.1;
+        ctx.setLineDash([4, 4]);
       }
       ctx.stroke();
       ctx.setLineDash([]);
     });
 
-    // 3. Filter helper
-    const q = state.matrix.search.trim().toLowerCase();
-    const rf = state.matrix.riskFilter;
+    ctx.globalAlpha = 1;
 
+    // 3. Draw all 133 nodes with Kucing Hub's exact previous color palette
     layoutNodes.forEach((n) => {
-      let match = true;
-      if (q && !(`${n.label} ${n.ip} ${n.id}`.toLowerCase().includes(q))) match = false;
-      if (rf === "warn" && n.risk_score < 40) match = false;
-      if (rf === "crit" && n.risk_score < 70) match = false;
-      if (rf === "iso" && !n.isolated) match = false;
-
+      const match = matchMap[n.id];
       const tone = statusTone(n);
       const fill =
         tone === "iso"
@@ -1044,58 +1141,55 @@
 
       ctx.globalAlpha = match ? 1 : 0.16;
 
-      // Halo for compromised or selected
-      if (n.id === state.selectedNodeId || tone === "crit" || tone === "iso") {
+      // Halo for compromised, isolated, or selected
+      if (n.id === state.selectedNodeId || n.id === state.matrix.hoverId || tone === "crit" || tone === "iso") {
         ctx.beginPath();
-        ctx.arc(n.lx, n.ly, n.r + 4.5, 0, Math.PI * 2);
+        ctx.arc(n.lx, n.ly, n.r + 5, 0, Math.PI * 2);
         ctx.fillStyle =
-          n.id === state.selectedNodeId
-            ? dark ? "rgba(96,165,250,0.22)" : "rgba(29,78,216,0.18)"
+          n.id === state.selectedNodeId || n.id === state.matrix.hoverId
+            ? dark ? "rgba(96,165,250,0.24)" : "rgba(29,78,216,0.18)"
             : tone === "crit"
-            ? dark ? "rgba(251,113,133,0.22)" : "rgba(225,29,72,0.18)"
-            : dark ? "rgba(129,140,248,0.22)" : "rgba(79,70,229,0.16)";
+            ? dark ? "rgba(251,113,133,0.24)" : "rgba(225,29,72,0.18)"
+            : dark ? "rgba(129,140,248,0.24)" : "rgba(79,70,229,0.16)";
         ctx.fill();
       }
 
-      // Tile / dot
       ctx.beginPath();
       ctx.arc(n.lx, n.ly, n.r, 0, Math.PI * 2);
       ctx.fillStyle = fill;
       ctx.fill();
       ctx.strokeStyle = dark ? "#191920" : "#FFFFFF";
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = n.isHub ? 2 : 1.5;
       ctx.stroke();
+      ctx.globalAlpha = 1;
+    });
 
-      if (n.isCore) {
-        const lbl = n.label.replace(" (WS-", " (").replace("Internet", "Ext");
-        const tx = n.lx + n.r + 12;
-        ctx.font = "600 11.5px 'Plus Jakarta Sans', sans-serif";
-        const tw = ctx.measureText(lbl).width;
-        ctx.fillStyle = dark ? "rgba(25,25,32,0.92)" : "rgba(255,255,255,0.92)";
-        ctx.fillRect(tx - 4, n.ly - 10, tw + 8, 20);
-        ctx.fillStyle = dark ? "#F3F2EE" : "#141413";
-        ctx.fillText(lbl, tx, n.ly + 4);
-      } else if (tone === "crit" || tone === "iso" || n.id === state.selectedNodeId) {
-        const tag = n.label;
-        ctx.font = "700 10px 'Plus Jakarta Sans', sans-serif";
-        const tw = ctx.measureText(tag).width;
-        const tx = n.lx - tw / 2;
-        const ty = n.ly - n.r - 12;
-        ctx.fillStyle =
-          tone === "iso"
-            ? dark ? "#252640" : "#EEF2FF"
-            : tone === "crit"
-            ? dark ? "#311820" : "#FFF1F2"
-            : dark ? "#1E2633" : "#EFF6FF";
-        ctx.fillRect(tx - 5, ty - 9, tw + 10, 14);
-        ctx.fillStyle =
-          tone === "iso"
-            ? dark ? "#C7D2FE" : "#4338CA"
-            : tone === "crit"
-            ? dark ? "#FDA4AF" : "#BE123C"
-            : dark ? "#93C5FD" : "#1D4ED8";
-        ctx.fillText(tag, tx, ty + 1);
+    // 4. Label pass (always drawn above edges and dots so labels never clip)
+    layoutNodes.forEach((n) => {
+      const tone = statusTone(n);
+      const isAlert = tone === "crit" || tone === "iso";
+      const isFocus = n.id === state.selectedNodeId || n.id === state.matrix.hoverId;
+      if (!n.showLabel && !isAlert && !isFocus) return;
+
+      ctx.globalAlpha = matchMap[n.id] || isAlert || isFocus ? 1 : 0.25;
+      const text = n.labelText || n.label;
+      let bg = dark ? "rgba(20,24,33,0.92)" : "rgba(255,255,255,0.94)";
+      let fg = dark ? "#F3F2EE" : "#141413";
+      let bd = dark ? "rgba(148,163,184,0.22)" : "rgba(100,116,139,0.20)";
+      if (tone === "iso") {
+        bg = dark ? "#252640" : "#EEF2FF";
+        fg = dark ? "#C7D2FE" : "#4338CA";
+        bd = dark ? "rgba(129,140,248,0.55)" : "rgba(79,70,229,0.45)";
+      } else if (tone === "crit") {
+        bg = dark ? "#311820" : "#FFF1F2";
+        fg = dark ? "#FDA4AF" : "#BE123C";
+        bd = dark ? "rgba(251,113,133,0.55)" : "rgba(225,29,72,0.45)";
+      } else if (isFocus) {
+        bg = dark ? "#1E2633" : "#EFF6FF";
+        fg = dark ? "#93C5FD" : "#1D4ED8";
+        bd = dark ? "rgba(96,165,250,0.5)" : "rgba(29,78,216,0.4)";
       }
+      drawNodeTag(ctx, n, text, bg, fg, n.labelDir || "above", bd);
       ctx.globalAlpha = 1;
     });
 
