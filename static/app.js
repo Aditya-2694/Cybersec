@@ -113,6 +113,9 @@
       renderTelemetryChart();
       if (state.lens === "matrix") renderClusterMatrix();
     }
+    if (state.real) {
+      renderFleetWeb();
+    }
   }
 
   function esc(val) {
@@ -1750,6 +1753,7 @@
     $("fleet-ml-summary").textContent = mm ? `Host ML: F1 ${mm.f1_score}% · ${mm.avg_inference_ms}ms` : "Host ML Ready";
 
     const devices = r.devices || [];
+    renderFleetWeb();
     $("fleet-tbody").innerHTML = devices.length
       ? devices
           .map((d) => {
@@ -1846,6 +1850,261 @@
           )
           .join("")
       : `<div class="muted-sm" style="padding:24px 20px;text-align:center;">No live agent events yet.</div>`;
+  }
+
+  function renderFleetWeb() {
+    const mount = $("fleet-web-mount");
+    const summary = $("fleet-web-summary");
+    const tooltip = $("fleet-web-tooltip");
+    if (!mount) return;
+
+    const r = state.real;
+    const devices = r?.devices || [];
+    const onlineCount = devices.filter((d) => d.online).length;
+    const isoCount = devices.filter((d) => d.isolated).length;
+    if (summary) {
+      summary.textContent = `${devices.length} enrolled · ${onlineCount} online${isoCount ? ` · ${isoCount} quarantined` : ""}`;
+    }
+
+    const dark = isDark();
+    const W = 980;
+    const H = 376;
+    const cx = W / 2;
+    const cy = H / 2 - 4;
+
+    const colors = dark
+      ? {
+          ring: "rgba(148,163,184,0.16)",
+          cross: "rgba(148,163,184,0.22)",
+          hubBg: "#131D30",
+          hubStroke: "#60A5FA",
+          hubGlow: "rgba(96,165,250,0.34)",
+          nodeBg: "#171820",
+          text: "#F3F2EE",
+          sub: "#94A3B8",
+          pillBg: "rgba(18,22,31,0.92)",
+          pillBorder: "rgba(148,163,184,0.26)",
+          ok: "#10B981",
+          warn: "#F59E0B",
+          crit: "#FB7185",
+          iso: "#818CF8",
+          off: "#64748B",
+          socket: "#64748B",
+        }
+      : {
+          ring: "rgba(100,116,139,0.18)",
+          cross: "rgba(100,116,139,0.22)",
+          hubBg: "#FFFFFF",
+          hubStroke: "#1D4ED8",
+          hubGlow: "rgba(29,78,216,0.20)",
+          nodeBg: "#FFFFFF",
+          text: "#141413",
+          sub: "#6B6962",
+          pillBg: "rgba(255,255,255,0.94)",
+          pillBorder: "rgba(100,116,139,0.24)",
+          ok: "#059669",
+          warn: "#D97706",
+          crit: "#E11D48",
+          iso: "#4F46E5",
+          off: "#94A3B8",
+          socket: "#94A3B8",
+        };
+
+    const devPalette = (d) => {
+      if (d.isolated) return { stroke: colors.iso, label: "ISOLATED", cls: "", dash: 'stroke-dasharray="5 5"' };
+      if (d.status === "compromised") return { stroke: colors.crit, label: "THREAT", cls: "flow-dash-fast", dash: "" };
+      if (d.status === "suspicious") return { stroke: colors.warn, label: "WARN", cls: "flow-dash", dash: "" };
+      if (d.online) return { stroke: colors.ok, label: "ONLINE", cls: "flow-dash", dash: "" };
+      return { stroke: colors.off, label: "OFFLINE", cls: "", dash: 'stroke-dasharray="4 5"' };
+    };
+
+    // Elliptical positions so devices form a balanced wide web
+    const nodes = devices.map((d, idx) => {
+      const n = devices.length;
+      let rx = 278;
+      let ry = 112;
+      let ang;
+      if (n === 1) {
+        ang = 0;
+        rx = 260;
+        ry = 0;
+      } else if (n === 2) {
+        ang = idx === 0 ? Math.PI : 0;
+        rx = 275;
+        ry = 0;
+      } else {
+        const startDeg = n === 3 ? -90 : -150;
+        ang = ((startDeg + (360 * idx) / n) * Math.PI) / 180;
+        if (n > 8 && idx % 2 === 1) {
+          rx = 345;
+          ry = 136;
+        }
+      }
+      return {
+        d,
+        ang,
+        x: cx + rx * Math.cos(ang),
+        y: cy + ry * Math.sin(ang),
+      };
+    });
+
+    // Build peer cross-links (outer web ring connecting adjacent devices)
+    const crossLinks = [];
+    if (nodes.length >= 3) {
+      for (let i = 0; i < nodes.length; i++) {
+        const a = nodes[i];
+        const b = nodes[(i + 1) % nodes.length];
+        crossLinks.push(
+          `<line x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}" stroke="${colors.cross}" stroke-width="1" stroke-dasharray="3 5" />`
+        );
+      }
+    }
+
+    // Build hub-to-device spokes + mid-spoke badges + outer remote_ips socket filaments
+    const spokes = [];
+    const socketEls = [];
+    const nodeEls = [];
+
+    nodes.forEach((p) => {
+      const pal = devPalette(p.d);
+      const isSelected = state.selectedDeviceId === p.d.device_id;
+      const strokeW = p.d.status === "compromised" ? 2.6 : p.d.isolated ? 2.1 : 1.9;
+      spokes.push(
+        `<line x1="${cx}" y1="${cy}" x2="${p.x.toFixed(1)}" y2="${p.y.toFixed(1)}" stroke="${pal.stroke}" stroke-width="${strokeW}" stroke-linecap="round" class="${pal.cls}" ${pal.dash} />`
+      );
+
+      // Show crisp mid-spoke status badge on active threats, isolated, or small fleets (<=6)
+      if (p.d.isolated || p.d.status === "compromised" || p.d.status === "suspicious" || nodes.length <= 4) {
+        const mx = (cx + p.x) / 2;
+        const my = (cy + p.y) / 2;
+        const pw = Math.max(54, pal.label.length * 7.2 + 16);
+        spokes.push(`
+          <g transform="translate(${(mx - pw / 2).toFixed(1)}, ${(my - 10).toFixed(1)})">
+            <rect width="${pw.toFixed(1)}" height="20" rx="10" fill="${colors.pillBg}" stroke="${pal.stroke}" stroke-width="1" />
+            <text x="${(pw / 2).toFixed(1)}" y="13.5" text-anchor="middle" font-size="8.6" font-weight="700" fill="${pal.stroke}" font-family="Plus Jakarta Sans, sans-serif">${esc(pal.label)}</text>
+          </g>`);
+      }
+
+      // Outer satellite dots for real outbound remote_ips (up to 4 per device)
+      const ips = (p.d.remote_ips || []).slice(0, 4);
+      if (ips.length) {
+        const baseAng = Math.atan2(p.y - cy, p.x - cx);
+        const spread = 0.42;
+        ips.forEach((ip, k) => {
+          const offset = (k - (ips.length - 1) / 2) * spread;
+          const a = baseAng + offset;
+          const sx = p.x + 56 * Math.cos(a);
+          const sy = p.y + 50 * Math.sin(a);
+          const ipShort = typeof ip === "string" ? ip : ip.ip || String(ip);
+          socketEls.push(
+            `<line x1="${p.x.toFixed(1)}" y1="${p.y.toFixed(1)}" x2="${sx.toFixed(1)}" y2="${sy.toFixed(1)}" stroke="${colors.socket}" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="2 3" />`,
+            `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="4.5" fill="${colors.nodeBg}" stroke="${pal.stroke}" stroke-width="1.3"><title>${esc(ipShort)}</title></circle>`
+          );
+        });
+      }
+
+      // Device circle node + monitor glyph + risk chip + crisp label below
+      const labelShort = String(p.d.label || p.d.device_id).slice(0, 20);
+      const subLine = `${p.d.ip || "Pending"} · ${Number(p.d.risk_score || 0)}/100`;
+      const lw = Math.max(labelShort.length * 6.9, subLine.length * 5.9, 86) + 16;
+
+      nodeEls.push(`
+        <g class="fleet-web-node" data-fleet-node="${esc(p.d.device_id)}" transform="translate(${p.x.toFixed(1)}, ${p.y.toFixed(1)})">
+          <circle r="29" fill="${pal.stroke}" fill-opacity="${isSelected ? "0.24" : p.d.online || p.d.isolated ? "0.14" : "0.06"}" />
+          <circle class="fw-core" r="22" fill="${colors.nodeBg}" stroke="${isSelected ? colors.hubStroke : pal.stroke}" stroke-width="${isSelected ? "2.8" : "2.1"}" />
+          <!-- Monitor icon -->
+          <rect x="-8.5" y="-7.5" width="17" height="11.5" rx="2" fill="none" stroke="${pal.stroke}" stroke-width="1.7" />
+          <line x1="-4" y1="7.5" x2="4" y2="7.5" stroke="${pal.stroke}" stroke-width="1.7" stroke-linecap="round" />
+          <line x1="0" y1="4" x2="0" y2="7.5" stroke="${pal.stroke}" stroke-width="1.7" />
+          <!-- Risk corner pill -->
+          <g transform="translate(12, -24)">
+            <rect width="26" height="16" rx="8" fill="${pal.stroke}" />
+            <text x="13" y="11.5" text-anchor="middle" font-size="8.6" font-weight="800" fill="#FFFFFF" font-family="JetBrains Mono, monospace">${Number(p.d.risk_score || 0)}</text>
+          </g>
+          <!-- Device label pill below -->
+          <g transform="translate(${(-lw / 2).toFixed(1)}, 30)">
+            <rect width="${lw.toFixed(1)}" height="32" rx="7" fill="${colors.pillBg}" stroke="${colors.pillBorder}" stroke-width="1" />
+            <text x="${(lw / 2).toFixed(1)}" y="13.5" text-anchor="middle" font-size="10.8" font-weight="700" fill="${colors.text}" font-family="Plus Jakarta Sans, sans-serif">${esc(labelShort)}</text>
+            <text x="${(lw / 2).toFixed(1)}" y="25.5" text-anchor="middle" font-size="8.8" fill="${colors.sub}" font-family="JetBrains Mono, monospace">${esc(subLine)}</text>
+          </g>
+        </g>`);
+    });
+
+    // Empty state placeholder slots if 0 devices enrolled
+    let emptyHint = "";
+    if (!devices.length) {
+      const slots = [0, 1, 2, 3].map((i) => {
+        const a = ((-145 + i * 90) * Math.PI) / 180;
+        const sx = cx + 235 * Math.cos(a);
+        const sy = cy + 96 * Math.sin(a);
+        return `
+          <line x1="${cx}" y1="${cy}" x2="${sx.toFixed(1)}" y2="${sy.toFixed(1)}" stroke="${colors.cross}" stroke-width="1.2" stroke-dasharray="4 6" />
+          <circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="15" fill="${colors.nodeBg}" stroke="${colors.cross}" stroke-width="1.4" stroke-dasharray="4 4" />
+          <text x="${sx.toFixed(1)}" y="${(sy + 4).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="600" fill="${colors.sub}" font-family="JetBrains Mono, monospace">+</text>`;
+      });
+      emptyHint = slots.join("") + `
+        <g transform="translate(${cx - 178}, ${H - 42})">
+          <rect width="356" height="28" rx="14" fill="${colors.pillBg}" stroke="${colors.pillBorder}" stroke-width="1" />
+          <text x="178" y="18" text-anchor="middle" font-size="11" font-weight="600" fill="${colors.sub}" font-family="Plus Jakarta Sans, sans-serif">Enroll a computer to connect it to the Live Fleet web</text>
+        </g>`;
+    }
+
+    // Center Kucing Hub Node
+    const hubEl = `
+      <g transform="translate(${cx}, ${cy})">
+        <circle class="fw-hub-pulse" r="46" fill="${colors.hubGlow}" />
+        <circle r="34" fill="${colors.hubBg}" stroke="${colors.hubStroke}" stroke-width="2.6" />
+        <circle r="27" fill="none" stroke="${colors.hubStroke}" stroke-opacity="0.28" stroke-width="1.2" stroke-dasharray="3 3" />
+        <text y="-2" text-anchor="middle" font-size="10.2" font-weight="800" fill="${colors.text}" font-family="Plus Jakarta Sans, sans-serif">KUCING</text>
+        <text y="11" text-anchor="middle" font-size="9.5" font-weight="700" fill="${colors.hubStroke}" font-family="Plus Jakarta Sans, sans-serif">HUB</text>
+        <g transform="translate(-58, 42)">
+          <rect width="116" height="20" rx="10" fill="${colors.pillBg}" stroke="${colors.hubStroke}" stroke-opacity="0.45" stroke-width="1" />
+          <text x="58" y="13.5" text-anchor="middle" font-size="8.6" font-weight="700" fill="${colors.sub}" font-family="JetBrains Mono, monospace">CENTRAL SERVER</text>
+        </g>
+      </g>`;
+
+    mount.innerHTML = `
+      <svg class="fleet-web-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Live Fleet Connected Devices Web">
+        <!-- Concentric Radar Web Rings -->
+        <ellipse cx="${cx}" cy="${cy}" rx="145" ry="62" fill="none" stroke="${colors.ring}" stroke-width="1" stroke-dasharray="4 6" />
+        <ellipse cx="${cx}" cy="${cy}" rx="278" ry="112" fill="none" stroke="${colors.ring}" stroke-width="1" stroke-dasharray="4 6" />
+        <ellipse cx="${cx}" cy="${cy}" rx="372" ry="150" fill="none" stroke="${colors.ring}" stroke-opacity="0.6" stroke-width="1" stroke-dasharray="3 7" />
+
+        ${crossLinks.join("")}
+        ${spokes.join("")}
+        ${socketEls.join("")}
+        ${emptyHint}
+        ${nodeEls.join("")}
+        ${hubEl}
+      </svg>`;
+
+    // Click & Hover interactions
+    const stage = $("fleet-web-stage");
+    mount.querySelectorAll("[data-fleet-node]").forEach((el) => {
+      const id = el.getAttribute("data-fleet-node");
+      const d = devices.find((x) => x.device_id === id);
+      if (!d) return;
+      el.addEventListener("click", () => {
+        openDeviceDrawer(id);
+        renderFleetWeb();
+      });
+      el.addEventListener("mousemove", (e) => {
+        if (!tooltip || !stage) return;
+        const sr = stage.getBoundingClientRect();
+        const stateTxt = d.isolated ? "ISOLATED" : d.online ? String(d.status || "safe").toUpperCase() : "OFFLINE";
+        tooltip.innerHTML = `
+          <strong>${esc(d.label)}</strong>
+          <span>${esc(d.device_id)} · ${esc(stateTxt)}</span>
+          <span>IP: ${esc(d.ip || "Pending")} · Risk ${Number(d.risk_score || 0)}/100</span>
+          <span>CPU ${Number(d.cpu_pct || 0).toFixed(0)}% · Out ${Number(d.telemetry?.outbound_mbps || 0).toFixed(2)} MB/s</span>`;
+        tooltip.style.left = `${Math.min(sr.width - 210, Math.max(10, e.clientX - sr.left + 14))}px`;
+        tooltip.style.top = `${Math.min(sr.height - 86, Math.max(10, e.clientY - sr.top - 12))}px`;
+        tooltip.classList.remove("hidden");
+      });
+      el.addEventListener("mouseleave", () => {
+        if (tooltip) tooltip.classList.add("hidden");
+      });
+    });
   }
 
   function openDeviceDrawer(deviceId) {

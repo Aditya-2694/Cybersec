@@ -1223,6 +1223,52 @@ a {
   max-height: 300px;
 }
 
+/* Live Fleet Connection Web */
+.fleet-web-stage {
+  min-height: 340px;
+  padding: 12px 16px;
+}
+
+.fleet-web-mount {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.fleet-web-svg {
+  width: 100%;
+  height: auto;
+  max-height: 365px;
+  display: block;
+}
+
+.fleet-web-node {
+  cursor: pointer;
+}
+
+.fleet-web-node circle.fw-core {
+  transition: transform 0.14s ease, stroke-width 0.14s ease;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.fleet-web-node:hover circle.fw-core {
+  transform: scale(1.09);
+  stroke-width: 2.8;
+}
+
+.fw-hub-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fwPulse 2.8s ease-in-out infinite;
+}
+
+@keyframes fwPulse {
+  0%, 100% { opacity: 0.22; transform: scale(1); }
+  50% { opacity: 0.08; transform: scale(1.18); }
+}
+
 .arch-node-group {
   cursor: pointer;
   transition: transform 0.14s ease;

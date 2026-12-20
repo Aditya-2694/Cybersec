@@ -498,6 +498,33 @@
             </article>
           </div>
 
+          <!-- Live Fleet Connection Web -->
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h3 class="card-title">Live Fleet Connection Web</h3>
+                <p class="card-sub">Real-time hub-and-spoke web of enrolled computers and outbound socket links. Click any node to inspect.</p>
+              </div>
+              <span class="mono-sm" id="fleet-web-summary">0 connected · 0 online</span>
+            </div>
+            <div class="arch-stage fleet-web-stage" id="fleet-web-stage">
+              <div id="fleet-web-mount" class="fleet-web-mount"></div>
+              <div class="matrix-tooltip hidden" id="fleet-web-tooltip"></div>
+            </div>
+            <div class="card-foot-bar">
+              <div class="legend-row">
+                <span class="legend-item"><i class="sw sw-ok"></i>Online &amp; Safe</span>
+                <span class="legend-item"><i class="sw sw-warn"></i>Suspicious</span>
+                <span class="legend-item"><i class="sw sw-crit"></i>Compromised</span>
+                <span class="legend-item"><i class="sw sw-iso"></i>Isolated</span>
+                <span class="legend-item"><i class="sw sw-slate"></i>Offline / Socket</span>
+              </div>
+              <div class="card-foot-right">
+                <span class="mono-sm" id="fleet-web-hint">Click a device node to open details</span>
+              </div>
+            </div>
+          </div>
+
           <!-- Fleet Table -->
           <div class="card">
             <div class="card-head">
