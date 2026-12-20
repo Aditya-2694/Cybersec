@@ -2267,6 +2267,144 @@ a {
   width: min(470px, 100%);
 }
 
+.modal-lg {
+  width: min(820px, 100%);
+}
+
+/* Live Fleet Step-by-Step Setup Guide */
+.guide-body {
+  gap: 12px;
+}
+
+.guide-stepper {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.guide-step-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--surface-muted);
+  color: var(--ink-2);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.guide-step-pill:hover {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.guide-step-pill span {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 800;
+  background: var(--line);
+  color: var(--ink);
+}
+
+.guide-step-pill.active {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--surface);
+}
+
+.guide-step-pill.active span {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.guide-shot-frame {
+  width: 100%;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line);
+  background: var(--surface-muted);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.guide-shot-frame img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 335px;
+  object-fit: contain;
+}
+
+.guide-details {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-muted);
+  padding: 12px 15px;
+}
+
+.guide-step-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+
+.guide-step-head h4 {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.guide-bullets {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.guide-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 4px;
+  flex-wrap: wrap;
+}
+
+.guide-dont-show {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.guide-nav-btns {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .guide-stepper {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .modal-head {
   padding: 18px 22px;
   border-bottom: 1px solid var(--line);

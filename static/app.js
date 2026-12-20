@@ -68,6 +68,8 @@
     pendingPushFile: null,
     demoTimer: null,
     polling: null,
+    fleetGuideStep: 0,
+    fleetGuideDismissed: false,
     matrix: {
       panX: 0,
       panY: 0,
@@ -408,7 +410,7 @@
   // ---------------------------------------------------------------------------
   // Navigation & Overlays
   // ---------------------------------------------------------------------------
-  function switchView(viewName) {
+  function switchView(viewName, opts = {}) {
     if (!VIEW_META[viewName]) return;
     state.activeView = viewName;
     document.querySelectorAll(".view").forEach((el) => {
@@ -423,6 +425,12 @@
     $("topbar-cta").textContent = meta.cta;
     closeMobileSidebar();
 
+    // Close Fleet Guide automatically whenever leaving Live Fleet
+    if (viewName !== "fleet") {
+      const gm = $("modal-fleet-guide");
+      if (gm && !gm.classList.contains("hidden")) gm.classList.add("hidden");
+    }
+
     // Redraw canvases cleanly when entering lab
     if (viewName === "lab") {
       requestAnimationFrame(() => {
@@ -432,6 +440,15 @@
           renderClusterMatrix();
         }
       });
+    }
+    if (viewName === "fleet" && !opts.skipGuide) {
+      let hideAuto = false;
+      try {
+        hideAuto = localStorage.getItem("kucing_hide_fleet_guide") === "1";
+      } catch (_) {}
+      if (!state.fleetGuideDismissed && !hideAuto) {
+        openFleetGuide(0);
+      }
     }
     if (viewName === "reports") {
       renderReportsView();
@@ -479,9 +496,95 @@
     if (el) el.classList.remove("hidden");
   }
 
+  const FLEET_GUIDE_STEPS = [
+    {
+      badge: "Step 1 of 4",
+      title: "Download the agent & enroll a computer",
+      img: "guide/step1-enroll.png",
+      alt: "Annotated Live Fleet header highlighting Download Agent and Enroll Computer",
+      bullets: [
+        "Click Download Agent to save doomsday_agent.py onto the computer you want to monitor.",
+        "Click + Enroll Computer to create unique security keys for that machine.",
+        "If friends connect over the internet, paste your public server URL (Render or Cloudflare tunnel) into Central Server URL first.",
+      ],
+    },
+    {
+      badge: "Step 2 of 4",
+      title: "Generate credentials & copy the run command",
+      img: "guide/step2-keys.png",
+      alt: "Annotated Enroll Computer popup showing Display Name, Generate Credentials, and Copy button",
+      bullets: [
+        "Enter a friendly Display Name (e.g. Design-Laptop-02), choose its Role, and click Generate Credentials.",
+        "Save the Device ID, Bearer Token, and HMAC secret right away — the secret is shown only once.",
+        "Click Copy on the Standard Agent Run command so it's ready to paste into PowerShell or Terminal.",
+      ],
+    },
+    {
+      badge: "Step 3 of 4",
+      title: "Run doomsday_agent.py on that computer",
+      img: "guide/step3-terminal.png",
+      alt: "Clean PowerShell terminal example showing live telemetry and safe AI risk score output",
+      bullets: [
+        "Open PowerShell / Terminal in the folder containing doomsday_agent.py and paste the copied command.",
+        "Within a few seconds, you will see Sent telemetry lines with live CPU, Outbound MB/s, ExtConns, and AI Risk (0–100).",
+        "Leave that window running. Optional: add --test-anomaly to test alerts, or --enforce-firewall (Admin/Root) for real firewall isolation.",
+      ],
+    },
+    {
+      badge: "Step 4 of 4",
+      title: "Monitor live risk, inspect sockets & contain threats",
+      img: "guide/step4-monitor.png",
+      alt: "Annotated Authorized Computers table highlighting row inspection, AI Risk score, and Isolate/Revoke buttons",
+      bullets: [
+        "Click any computer row to inspect live CPU/RAM, remote sockets, and Isolation Forest feature bars.",
+        "Keep Auto-Defend ON so critical anomalies trigger an alert and isolate the device automatically.",
+        "Use Isolate or Revoke anytime for manual control — revoked tokens immediately block telemetry and Shared Vault access.",
+      ],
+    },
+  ];
+
+  function renderFleetGuide() {
+    const step = FLEET_GUIDE_STEPS[state.fleetGuideStep] || FLEET_GUIDE_STEPS[0];
+    const img = $("guide-shot-img");
+    if (img) {
+      img.src = step.img;
+      img.alt = step.alt;
+    }
+    $("guide-step-badge").textContent = step.badge;
+    $("guide-step-heading").textContent = step.title;
+    $("guide-step-bullets").innerHTML = step.bullets.map((b) => `<li>${esc(b)}</li>`).join("");
+    document.querySelectorAll("[data-guide-step]").forEach((btn) => {
+      btn.classList.toggle("active", Number(btn.dataset.guideStep) === state.fleetGuideStep);
+    });
+    const prev = $("btn-guide-prev");
+    const next = $("btn-guide-next");
+    if (prev) prev.disabled = state.fleetGuideStep === 0;
+    if (next) next.textContent = state.fleetGuideStep === FLEET_GUIDE_STEPS.length - 1 ? "Got It, Open Live Fleet" : "Next Step →";
+  }
+
+  function openFleetGuide(stepIdx = 0) {
+    state.fleetGuideStep = Math.max(0, Math.min(FLEET_GUIDE_STEPS.length - 1, stepIdx));
+    const chk = $("guide-dont-show");
+    if (chk) {
+      try {
+        chk.checked = localStorage.getItem("kucing_hide_fleet_guide") === "1";
+      } catch (_) {}
+    }
+    renderFleetGuide();
+    openModal("modal-fleet-guide");
+  }
+
   function closeModal(id) {
     const el = $(id);
     if (el) el.classList.add("hidden");
+    if (id === "modal-fleet-guide") {
+      state.fleetGuideDismissed = true;
+      const chk = $("guide-dont-show");
+      try {
+        if (chk && chk.checked) localStorage.setItem("kucing_hide_fleet_guide", "1");
+        else localStorage.removeItem("kucing_hide_fleet_guide");
+      } catch (_) {}
+    }
   }
 
   function setDrawer(drawerId, backdropId, show) {
@@ -2280,6 +2383,42 @@
         if (e.target === bd && bd.id !== "modal-playbook") closeModal(bd.id);
       });
     });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        const gm = $("modal-fleet-guide");
+        if (gm && !gm.classList.contains("hidden")) closeModal("modal-fleet-guide");
+      }
+    });
+
+    // Live Fleet Setup Guide controls
+    const btnOpenGuide = $("btn-open-fleet-guide");
+    if (btnOpenGuide) btnOpenGuide.addEventListener("click", () => openFleetGuide(0));
+    document.querySelectorAll("[data-guide-step]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.fleetGuideStep = Number(btn.dataset.guideStep) || 0;
+        renderFleetGuide();
+      });
+    });
+    const btnGuidePrev = $("btn-guide-prev");
+    if (btnGuidePrev) {
+      btnGuidePrev.addEventListener("click", () => {
+        if (state.fleetGuideStep > 0) {
+          state.fleetGuideStep -= 1;
+          renderFleetGuide();
+        }
+      });
+    }
+    const btnGuideNext = $("btn-guide-next");
+    if (btnGuideNext) {
+      btnGuideNext.addEventListener("click", () => {
+        if (state.fleetGuideStep < FLEET_GUIDE_STEPS.length - 1) {
+          state.fleetGuideStep += 1;
+          renderFleetGuide();
+        } else {
+          closeModal("modal-fleet-guide");
+        }
+      });
+    }
 
     // Copy buttons
     document.querySelectorAll("[data-copy-target]").forEach((btn) => {
@@ -2296,7 +2435,7 @@
     });
     $("ov-btn-open-lab").addEventListener("click", () => switchView("lab"));
     $("ov-btn-enroll").addEventListener("click", () => {
-      switchView("fleet");
+      switchView("fleet", { skipGuide: true });
       openEnrollModal();
     });
     $("ov-btn-report").addEventListener("click", () => switchView("reports"));

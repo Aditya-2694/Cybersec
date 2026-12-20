@@ -449,6 +449,7 @@
                   <span class="toggle-track"></span>
                   <span>Auto-Defend</span>
                 </label>
+                <button class="btn btn-sm btn-ghost" id="btn-open-fleet-guide" type="button">Setup Guide</button>
                 <a class="btn btn-sm btn-secondary" id="btn-download-agent" href="/api/real/download-agent" download="doomsday_agent.py">Download Agent</a>
                 <button class="btn btn-sm btn-primary" id="btn-open-enroll">+ Enroll Computer</button>
               </div>
@@ -922,6 +923,53 @@
         </div>
         <div class="modal-foot">
           <button class="btn btn-primary hidden" id="btn-playbook-done" data-close-modal="modal-playbook">Done</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Live Fleet Step-by-Step Setup Guide (ONLY auto-opens on Live Fleet) -->
+  <div class="modal-backdrop hidden" id="modal-fleet-guide" role="dialog" aria-modal="true" aria-labelledby="fleet-guide-title">
+    <div class="modal modal-lg">
+      <div class="modal-head">
+        <div>
+          <span class="eyebrow-tiny">Live Fleet Quickstart</span>
+          <h3 id="fleet-guide-title">How Live Fleet Works — Step-by-Step Setup</h3>
+          <p class="card-sub">Connect any authorized computer in 4 quick steps using the lightweight Python agent</p>
+        </div>
+        <button class="icon-btn" id="btn-fleet-guide-close" data-close-modal="modal-fleet-guide" aria-label="Close setup guide" title="Close">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body guide-body">
+        <div class="guide-stepper" id="guide-stepper" role="tablist" aria-label="Setup steps">
+          <button type="button" class="guide-step-pill active" data-guide-step="0"><span>1</span> Enroll</button>
+          <button type="button" class="guide-step-pill" data-guide-step="1"><span>2</span> Copy Keys</button>
+          <button type="button" class="guide-step-pill" data-guide-step="2"><span>3</span> Run Agent</button>
+          <button type="button" class="guide-step-pill" data-guide-step="3"><span>4</span> Monitor &amp; Block</button>
+        </div>
+
+        <div class="guide-shot-frame">
+          <img id="guide-shot-img" src="guide/step1-enroll.png" alt="Live Fleet Step 1 screenshot" />
+        </div>
+
+        <div class="guide-details">
+          <div class="guide-step-head">
+            <span class="pill pill-slate" id="guide-step-badge">Step 1 of 4</span>
+            <h4 id="guide-step-heading">Download the agent &amp; enroll a computer</h4>
+          </div>
+          <ul class="guide-bullets" id="guide-step-bullets"></ul>
+        </div>
+
+        <div class="guide-foot">
+          <label class="checkbox-row guide-dont-show">
+            <input type="checkbox" id="guide-dont-show" />
+            <span>Don't show automatically again</span>
+          </label>
+          <div class="guide-nav-btns">
+            <button type="button" class="btn btn-sm btn-ghost" id="btn-guide-prev">← Back</button>
+            <button type="button" class="btn btn-sm btn-primary" id="btn-guide-next">Next Step →</button>
+          </div>
         </div>
       </div>
     </div>
