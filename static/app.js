@@ -70,6 +70,8 @@
     polling: null,
     fleetGuideStep: 0,
     fleetGuideDismissed: false,
+    vaultGuideStep: 0,
+    vaultGuideDismissed: false,
     matrix: {
       panX: 0,
       panY: 0,
@@ -83,6 +85,8 @@
       layoutZones: [],
       search: "",
       riskFilter: "all",
+      deviceFilter: "all",
+      pathMode: false,
       initialized: false,
     },
   };
@@ -433,6 +437,11 @@
       const gm = $("modal-fleet-guide");
       if (gm && !gm.classList.contains("hidden")) gm.classList.add("hidden");
     }
+    // Close Vault Guide automatically whenever leaving Shared Vault
+    if (viewName !== "vault") {
+      const vgm = $("modal-vault-guide");
+      if (vgm && !vgm.classList.contains("hidden")) vgm.classList.add("hidden");
+    }
 
     // Redraw canvases cleanly when entering lab
     if (viewName === "lab") {
@@ -451,6 +460,15 @@
       } catch (_) {}
       if (!state.fleetGuideDismissed && !hideAuto) {
         openFleetGuide(0);
+      }
+    }
+    if (viewName === "vault" && !opts.skipGuide) {
+      let hideVaultAuto = false;
+      try {
+        hideVaultAuto = localStorage.getItem("kucing_hide_vault_guide") === "1";
+      } catch (_) {}
+      if (!state.vaultGuideDismissed && !hideVaultAuto) {
+        openVaultGuide(0);
       }
     }
     if (viewName === "reports") {
@@ -577,6 +595,84 @@
     openModal("modal-fleet-guide");
   }
 
+  const VAULT_GUIDE_STEPS = [
+    {
+      badge: "Step 1 of 4",
+      title: "Verify your enrolled device clearance",
+      img: "guide/vault-step1-clearance.png",
+      alt: "Annotated Shared Vault clearance bar showing Device ID, Bearer Token, and Verify Access",
+      bullets: [
+        "Paste the Device ID issued when you enrolled your computer in Live Fleet.",
+        "Paste that device's Bearer Token (dd_tok_...) so the vault can confirm your identity.",
+        "Click Verify Access — revoked or compromised devices are blocked from pushing or downloading files.",
+      ],
+    },
+    {
+      badge: "Step 2 of 4",
+      title: "Create or select a team repository",
+      img: "guide/vault-step2-repos.png",
+      alt: "Annotated Shared Vault repositories sidebar highlighting + New, repo card, and Push File",
+      bullets: [
+        "Click + New in the Repositories panel to create a shared workspace for your project.",
+        "Select any repository (such as project-alpha) to inspect its files, quarantine locker, and audit log.",
+        "Click Push File in the top-right header when you're ready to upload a new version.",
+      ],
+    },
+    {
+      badge: "Step 3 of 4",
+      title: "Upload files with automatic malware & hash checks",
+      img: "guide/vault-step3-push.png",
+      alt: "Push File to Vault modal preview highlighting file dropzone, commit message, and Scan & Push button",
+      bullets: [
+        "Drop or choose a project file — every upload is scanned for malware, risky extensions (.exe, .ps1, .bat), and EICAR signatures.",
+        "Add a short Commit Message describing what changed so teammates can follow version history.",
+        "Click Scan & Push to generate a SHA-256 fingerprint — unsafe files are automatically locked in Quarantine Locker.",
+      ],
+    },
+    {
+      badge: "Step 4 of 4",
+      title: "Verify integrity, roll back versions & test AI blocking",
+      img: "guide/vault-step4-security.png",
+      alt: "Annotated Shared Vault file list highlighting SHA-256 & CLEAN badge, Pull/History buttons, and Test Bulk-Pull Anomaly",
+      bullets: [
+        "Check each file's SHA-256 fingerprint and green CLEAN badge before downloading onto team machines.",
+        "Use Pull to download or open History to inspect older commits and roll back safely anytime.",
+        "Click Test Bulk-Pull Anomaly to simulate abnormal download spikes and confirm the hub locks access immediately.",
+      ],
+    },
+  ];
+
+  function renderVaultGuide() {
+    const step = VAULT_GUIDE_STEPS[state.vaultGuideStep] || VAULT_GUIDE_STEPS[0];
+    const img = $("vault-guide-shot-img");
+    if (img) {
+      img.src = step.img;
+      img.alt = step.alt;
+    }
+    $("vault-guide-step-badge").textContent = step.badge;
+    $("vault-guide-step-heading").textContent = step.title;
+    $("vault-guide-step-bullets").innerHTML = step.bullets.map((b) => `<li>${esc(b)}</li>`).join("");
+    document.querySelectorAll("[data-vault-guide-step]").forEach((btn) => {
+      btn.classList.toggle("active", Number(btn.dataset.vaultGuideStep) === state.vaultGuideStep);
+    });
+    const prev = $("btn-vault-guide-prev");
+    const next = $("btn-vault-guide-next");
+    if (prev) prev.disabled = state.vaultGuideStep === 0;
+    if (next) next.textContent = state.vaultGuideStep === VAULT_GUIDE_STEPS.length - 1 ? "Got It, Open Shared Vault" : "Next Step →";
+  }
+
+  function openVaultGuide(stepIdx = 0) {
+    state.vaultGuideStep = Math.max(0, Math.min(VAULT_GUIDE_STEPS.length - 1, stepIdx));
+    const chk = $("vault-guide-dont-show");
+    if (chk) {
+      try {
+        chk.checked = localStorage.getItem("kucing_hide_vault_guide") === "1";
+      } catch (_) {}
+    }
+    renderVaultGuide();
+    openModal("modal-vault-guide");
+  }
+
   function closeModal(id) {
     const el = $(id);
     if (el) el.classList.add("hidden");
@@ -586,6 +682,14 @@
       try {
         if (chk && chk.checked) localStorage.setItem("kucing_hide_fleet_guide", "1");
         else localStorage.removeItem("kucing_hide_fleet_guide");
+      } catch (_) {}
+    }
+    if (id === "modal-vault-guide") {
+      state.vaultGuideDismissed = true;
+      const chk = $("vault-guide-dont-show");
+      try {
+        if (chk && chk.checked) localStorage.setItem("kucing_hide_vault_guide", "1");
+        else localStorage.removeItem("kucing_hide_vault_guide");
       } catch (_) {}
     }
   }
@@ -968,26 +1072,10 @@
   // 133-Node Organic Dual-Hub Radial Fan Layout (keeps existing Kucing colors)
   // ---------------------------------------------------------------------------
   function buildClusterLayout(nodes) {
-    // World origin shift so the full dual-hub silhouette sits cleanly inside 0..1310 x 0..690
-    const OX = 135;
-    const OY = 68;
+    // Hero Network Map layout (13 large legible machine cards matching reference UI + 120 quiet satellite dots)
+    const OX = 20;
+    const OY = 8;
     const pt = (x, y) => ({ x: x - OX, y: y - OY });
-
-    // Dual-hub barbell centers (exact silhouette from reference structure)
-    const hubA = { x: 340, y: 265 };
-    const hubB = { x: 580, y: 560 };
-    const hubC = { x: 935, y: 220 };
-
-    // Axis A -> B and perpendicular ribbon vector for the slanted shared bridge
-    const dx = hubB.x - hubA.x;
-    const dy = hubB.y - hubA.y;
-    const len = Math.hypot(dx, dy);
-    const ux = dx / len;
-    const uy = dy / len;
-    const vx = -uy;
-    const vy = ux;
-    const midX = (hubA.x + hubB.x) / 2;
-    const midY = (hubA.y + hubB.y) / 2;
 
     const coords = new Map();
     const setPos = (id, x, y, r, opts = {}) => {
@@ -995,92 +1083,86 @@
       coords.set(id, { lx: p.x, ly: p.y, r, ...opts });
     };
 
-    // Core hubs & right-side infrastructure / project mesh
-    setPos("core-hub-a", hubA.x, hubA.y, 11.2, { isCore: true, isHub: true, showLabel: false, labelDir: "above" });
-    setPos("core-hub-b", hubB.x, hubB.y, 11.2, { isCore: true, isHub: true, showLabel: false, labelDir: "below" });
-    setPos("core-hub-c", hubC.x, hubC.y, 9.2, { isCore: true, isHub: true, showLabel: true, labelText: "Edge Gateway C", labelDir: "right" });
+    // 13 large rectangular core device cards (zero overlap, crisp corridors for Lock/Alert/Scan badges!)
+    const hubA = { x: 190, y: 175 };
+    const hubB = { x: 190, y: 485 };
+    const hubC = { x: 680, y: 100 };
 
-    // Fan A: 46 leaf nodes in 3 concentric upper-left arcs around Core Hub Alpha
+    setPos("core-hub-a", hubA.x, hubA.y, 12, { isCore: true, isHub: true, isTile: true, cw: 134, ch: 68, hostKind: "server", labelText: "Core Hub Alpha" });
+    setPos("core-hub-b", hubB.x, hubB.y, 12, { isCore: true, isHub: true, isTile: true, cw: 134, ch: 68, hostKind: "server", labelText: "Core Hub Beta" });
+    setPos("core-hub-c", hubC.x, hubC.y, 11, { isCore: true, isHub: true, isTile: true, cw: 134, ch: 64, hostKind: "gateway", labelText: "Edge Gateway C" });
+
+    // Quiet satellite arcs behind Core Hub Alpha (left side)
     const fanARings = [
-      [88, 10, 108, 322],
-      [126, 16, 100, 330],
-      [164, 20, 95, 336],
+      [96, 12, 118, 242],
+      [120, 16, 112, 248],
+      [144, 18, 108, 252],
     ];
     let aIdx = 1;
     for (const [radius, count, degStart, degEnd] of fanARings) {
       for (let i = 0; i < count; i++) {
         const ang = ((degStart + (degEnd - degStart) * (i / Math.max(count - 1, 1))) * Math.PI) / 180;
-        setPos(`net-a-${aIdx}`, hubA.x + radius * Math.cos(ang), hubA.y + radius * Math.sin(ang), 6.8);
+        setPos(`net-a-${aIdx}`, hubA.x + radius * Math.cos(ang), hubA.y + radius * Math.sin(ang), 4.0);
         aIdx++;
       }
     }
 
-    // Slanted shared bridge ribbon: 24 nodes (3 rows x 8 cols) connected to BOTH Hub A & Hub B
+    // Compact 4x6 shared bridge dot cluster between Alpha & Beta
     let brIdx = 1;
-    for (let row = 0; row < 3; row++) {
-      for (let col = 0; col < 8; col++) {
-        const offU = (row - 1) * 27;
-        const offV = (col - 3.5) * 30;
-        setPos(
-          `bridge-${brIdx}`,
-          midX + offU * ux + offV * vx,
-          midY + offU * uy + offV * vy,
-          6.8
-        );
+    for (let row = 0; row < 4; row++) {
+      for (let col = 0; col < 6; col++) {
+        setPos(`bridge-${brIdx}`, 132 + col * 23, 286 + row * 28, 3.8);
         brIdx++;
       }
     }
 
-    // Fan B: 36 leaf nodes in 3 concentric lower arcs around Core Hub Beta
+    // Quiet satellite arcs behind Core Hub Beta (left side)
     const fanBRings = [
-      [88, 10, -42, 172],
-      [126, 14, -48, 180],
-      [164, 12, -35, 168],
+      [96, 10, 118, 242],
+      [120, 12, 112, 248],
+      [144, 14, 108, 252],
     ];
     let bIdx = 1;
     for (const [radius, count, degStart, degEnd] of fanBRings) {
       for (let i = 0; i < count; i++) {
         const ang = ((degStart + (degEnd - degStart) * (i / Math.max(count - 1, 1))) * Math.PI) / 180;
-        setPos(`net-b-${bIdx}`, hubB.x + radius * Math.cos(ang), hubB.y + radius * Math.sin(ang), 6.8);
+        setPos(`net-b-${bIdx}`, hubB.x + radius * Math.cos(ang), hubB.y + radius * Math.sin(ang), 4.0);
         bIdx++;
       }
     }
 
-    // Fan C: 14 cloud nodes radiating upward from Edge Gateway C (upper-right fan)
+    // Clean upward arc of cloud dots above Edge Gateway C
     for (let i = 0; i < 14; i++) {
       const ring = i % 2;
       const k = Math.floor(i / 2);
-      const rad = ring === 0 ? 86 : 120;
-      const deg = ring === 0 ? -148 + (116 * k) / 6 : -140 + (100 * k) / 6;
+      const rad = ring === 0 ? 54 : 74;
+      const deg = ring === 0 ? -156 + (132 * k) / 6 : -148 + (116 * k) / 6;
       const ang = (deg * Math.PI) / 180;
-      setPos(`cloud-c-${i + 1}`, hubC.x + rad * Math.cos(ang), hubC.y + rad * Math.sin(ang), 6.4);
+      setPos(`cloud-c-${i + 1}`, hubC.x + rad * Math.cos(ang), hubC.y + rad * Math.sin(ang), 3.6);
     }
 
-    // Mid-bridge & right-side structured network graph
-    setPos("dev-nat", 725, 295, 9.2, { isCore: true, showLabel: true, labelText: "Dev NAT", labelDir: "above" });
-    setPos("device-1", 870, 355, 9.2, { isCore: true, showLabel: true, labelText: "Device 1", labelDir: "left" });
-    setPos("device-2", 855, 480, 9.2, { isCore: true, showLabel: true, labelText: "Device 2", labelDir: "left" });
-    setPos("device-3", 945, 575, 9.2, { isCore: true, showLabel: true, labelText: "Device 3", labelDir: "below" });
-    setPos("project-hub", 980, 440, 12.6, { isCore: true, isHub: true, showLabel: true, labelText: "Project File Hub", labelDir: "above" });
-    setPos("device-4", 1085, 430, 9.6, { isCore: true, showLabel: true, labelText: "Device 4", labelDir: "right" });
-    setPos("dev-internet-a", 1145, 315, 9.6, { isCore: true, showLabel: true, labelText: "Dev Internet A", labelDir: "above" });
-    setPos("dev-vpc", 1165, 505, 11.4, { isCore: true, showLabel: true, labelText: "Development VPC", labelDir: "below" });
-    setPos("dev-internet-b", 1285, 535, 9.6, { isCore: true, showLabel: true, labelText: "Dev Internet B", labelDir: "below" });
-    setPos("hacker-c2", 1325, 340, 9.6, { isCore: true, showLabel: true, labelText: "External C2", labelDir: "above" });
+    // Hero core mesh (matches uploaded SOC reference UI proportions & spacing)
+    setPos("dev-nat", 395, 315, 11, { isCore: true, isTile: true, cw: 118, ch: 62, hostKind: "gateway", labelText: "Dev NAT" });
+    setPos("device-1", 475, 115, 11, { isCore: true, isTile: true, cw: 132, ch: 66, hostKind: "pc", labelText: "Device 1 (WS-01)" });
+    setPos("device-2", 475, 515, 11, { isCore: true, isTile: true, cw: 132, ch: 66, hostKind: "pc", labelText: "Device 2 (WS-02)" });
+    setPos("project-hub", 680, 315, 14, { isCore: true, isHub: true, isTile: true, cw: 148, ch: 76, hostKind: "server", labelText: "Project File Hub" });
+    setPos("device-3", 680, 520, 11, { isCore: true, isTile: true, cw: 132, ch: 66, hostKind: "pc", labelText: "Device 3 (WS-03)" });
+    setPos("device-4", 905, 315, 12, { isCore: true, isTile: true, cw: 136, ch: 70, hostKind: "pc", labelText: "Device 4 (WS-04)" });
+    setPos("dev-internet-a", 905, 125, 11, { isCore: true, isTile: true, cw: 134, ch: 64, hostKind: "globe", labelText: "Dev Internet A" });
+    setPos("dev-vpc", 905, 515, 12, { isCore: true, isTile: true, cw: 138, ch: 66, hostKind: "gateway", labelText: "Development VPC" });
+    setPos("hacker-c2", 1120, 210, 12, { isCore: true, isTile: true, cw: 134, ch: 68, hostKind: "alert", labelText: "External C2" });
+    setPos("dev-internet-b", 1120, 515, 11, { isCore: true, isTile: true, cw: 134, ch: 64, hostKind: "globe", labelText: "Dev Internet B" });
 
     const layoutNodes = nodes.map((n) => {
       const mapped = coords.get(n.id);
-      if (mapped) {
-        return { ...n, ...mapped };
-      }
-      // Fallback for any unexpected extra node id using backend coordinates
+      if (mapped) return { ...n, ...mapped };
       return {
         ...n,
         lx: (n.x || 700) - OX,
         ly: (n.y || 380) - OY,
-        r: n.id === "project-hub" || n.id.startsWith("core-hub") ? 11 : 6.8,
+        r: 4.0,
         isCore: Boolean(n.is_project_core),
-        showLabel: false,
+        isTile: false,
       };
     });
 
@@ -1092,46 +1174,170 @@
     if (!canvas) return;
     const rect = canvas.parentElement.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
-    const worldW = 1310;
-    const worldH = 690;
-    const s = Math.min(rect.width / worldW, rect.height / worldH) * 0.94;
+    // Exact bounds of all 133 nodes incl. leftmost Alpha/Beta satellite arcs & rightmost External C2 card
+    const nodes = state.matrix.layoutNodes && state.matrix.layoutNodes.length
+      ? state.matrix.layoutNodes
+      : (state.sim ? buildClusterLayout(state.sim.nodes || []).layoutNodes : []);
+    let minX = 10, maxX = 1190, minY = 10, maxY = 615;
+    if (nodes.length) {
+      minX = Math.min(...nodes.map((n) => n.lx - (n.isTile ? (n.cw || 134) / 2 : n.r + 4)));
+      maxX = Math.max(...nodes.map((n) => n.lx + (n.isTile ? (n.cw || 134) / 2 : n.r + 4)));
+      minY = Math.min(...nodes.map((n) => n.ly - (n.isTile ? (n.ch || 66) / 2 : n.r + 4)));
+      maxY = Math.max(...nodes.map((n) => n.ly + (n.isTile ? (n.ch || 66) / 2 : n.r + 4)));
+    }
+    const worldW = Math.max(400, maxX - minX);
+    const worldH = Math.max(300, maxY - minY);
+    const s = Math.min(rect.width / worldW, rect.height / worldH) * 0.92;
     state.matrix.zoom = s;
-    state.matrix.panX = (rect.width - worldW * s) / 2;
-    state.matrix.panY = (rect.height - worldH * s) / 2;
+    state.matrix.panX = (rect.width - worldW * s) / 2 - minX * s;
+    state.matrix.panY = (rect.height - worldH * s) / 2 - minY * s;
     state.matrix.initialized = true;
   }
 
-  function drawNodeTag(ctx, n, text, bg, fg, dir = "above", border = null) {
-    ctx.font = "700 10.5px 'Plus Jakarta Sans', sans-serif";
-    const tw = ctx.measureText(text).width;
-    const padX = 5.5;
-    const h = 17;
-    let bx = n.lx - tw / 2 - padX;
-    let by = n.ly - n.r - h - 7;
+  function centerOnNode(nodeId, zoomMin = 1.0) {
+    const canvas = $("cluster-canvas");
+    if (!canvas) return;
+    const rect = canvas.parentElement.getBoundingClientRect();
+    const target = state.matrix.layoutNodes.find((n) => n.id === nodeId);
+    if (!target || !rect.width || !rect.height) return;
+    state.matrix.zoom = Math.max(state.matrix.zoom, zoomMin);
+    state.matrix.panX = rect.width / 2 - target.lx * state.matrix.zoom;
+    state.matrix.panY = rect.height / 2 - target.ly * state.matrix.zoom;
+  }
 
-    if (dir === "below") {
-      by = n.ly + n.r + 7;
-    } else if (dir === "left") {
-      bx = n.lx - n.r - tw - padX * 2 - 7;
-      by = n.ly - h / 2;
-    } else if (dir === "right") {
-      bx = n.lx + n.r + 7;
-      by = n.ly - h / 2;
-    } else if (dir === "below-right") {
-      bx = n.lx - 6;
-      by = n.ly + n.r + 7;
-    }
-
-    roundRect(ctx, bx, by, tw + padX * 2, h, 4);
+  function drawEdgeBadge(ctx, mx, my, kind, color, bg) {
+    const sz = 18;
+    roundRect(ctx, mx - sz / 2, my - sz / 2, sz, sz, 4.5);
     ctx.fillStyle = bg;
     ctx.fill();
-    if (border) {
-      ctx.strokeStyle = border;
-      ctx.lineWidth = 1;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 1.3;
+    ctx.lineCap = "round";
+    if (kind === "lock") {
+      // Shackle + lock body
+      ctx.beginPath();
+      ctx.arc(mx, my - 2, 3, Math.PI, 0);
+      ctx.stroke();
+      ctx.fillRect(mx - 4, my - 1.5, 8, 6);
+    } else if (kind === "alert") {
+      // Exclamation triangle glyph
+      ctx.beginPath();
+      ctx.moveTo(mx, my - 5);
+      ctx.lineTo(mx + 4.8, my + 4.2);
+      ctx.lineTo(mx - 4.8, my + 4.2);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.fillRect(mx - 0.7, my - 1.6, 1.4, 3.2);
+      ctx.fillRect(mx - 0.7, my + 2.3, 1.4, 1.1);
+    } else {
+      // Scan reticle glyph
+      ctx.strokeRect(mx - 4, my - 4, 8, 8);
+      ctx.beginPath();
+      ctx.arc(mx, my, 1.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawHostGlyph(ctx, x, y, kind, color) {
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 1.35;
+    ctx.lineCap = "round";
+    if (kind === "server") {
+      ctx.strokeRect(x - 6, y - 4.5, 12, 3.8);
+      ctx.strokeRect(x - 6, y + 0.5, 12, 3.8);
+      ctx.fillRect(x + 2.5, y - 3, 1.4, 1.2);
+      ctx.fillRect(x + 2.5, y + 2, 1.4, 1.2);
+    } else if (kind === "pc") {
+      ctx.strokeRect(x - 6, y - 4.5, 12, 7.5);
+      ctx.beginPath();
+      ctx.moveTo(x - 3, y + 4.8);
+      ctx.lineTo(x + 3, y + 4.8);
+      ctx.stroke();
+    } else if (kind === "gateway") {
+      ctx.beginPath();
+      ctx.moveTo(x, y - 5.5);
+      ctx.lineTo(x + 5.5, y);
+      ctx.lineTo(x, y + 5.5);
+      ctx.lineTo(x - 5.5, y);
+      ctx.closePath();
+      ctx.stroke();
+    } else if (kind === "alert") {
+      ctx.beginPath();
+      ctx.moveTo(x, y - 5.5);
+      ctx.lineTo(x + 5.5, y + 4.5);
+      ctx.lineTo(x - 5.5, y + 4.5);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.fillRect(x - 0.8, y - 2, 1.6, 3.4);
+      ctx.fillRect(x - 0.8, y + 2.3, 1.6, 1.3);
+    } else {
+      ctx.beginPath();
+      ctx.arc(x, y, 5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x - 5, y);
+      ctx.lineTo(x + 5, y);
       ctx.stroke();
     }
-    ctx.fillStyle = fg;
-    ctx.fillText(text, bx + padX, by + 12.1);
+    ctx.restore();
+  }
+
+  function renderMatrixMinimap(viewW, viewH, layoutNodes, dark) {
+    const mm = $("matrix-minimap");
+    if (!mm) return;
+    const ctx = mm.getContext("2d");
+    const mw = mm.width;
+    const mh = mm.height;
+    ctx.clearRect(0, 0, mw, mh);
+    const sx = mw / 1210;
+    const sy = mh / 626;
+    const sc = Math.min(sx, sy) * 0.88;
+    const ox = (mw - 1210 * sc) / 2 + 12 * sc;
+    const oy = (mh - 626 * sc) / 2;
+
+    layoutNodes.forEach((n) => {
+      const tone = statusTone(n);
+      ctx.fillStyle =
+        tone === "iso"
+          ? "#818CF8"
+          : tone === "crit"
+          ? "#FB7185"
+          : tone === "warn"
+          ? "#F59E0B"
+          : n.isHub
+          ? "#60A5FA"
+          : dark ? "#22C55E" : "#059669";
+      const x = ox + n.lx * sc;
+      const y = oy + n.ly * sc;
+      if (n.isTile) {
+        ctx.fillRect(x - 3, y - 1.8, 6, 3.6);
+      } else {
+        ctx.fillRect(x - 1, y - 1, 2, 2);
+      }
+    });
+
+    // Live viewport rectangle
+    const vx0 = ox + (-state.matrix.panX / state.matrix.zoom) * sc;
+    const vy0 = oy + (-state.matrix.panY / state.matrix.zoom) * sc;
+    const vw = (viewW / state.matrix.zoom) * sc;
+    const vh = (viewH / state.matrix.zoom) * sc;
+    ctx.strokeStyle = dark ? "#4ADE80" : "#059669";
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(
+      Math.max(1, vx0),
+      Math.max(1, vy0),
+      Math.min(mw - 2, Math.max(8, vw)),
+      Math.min(mh - 2, Math.max(8, vh))
+    );
   }
 
   function renderClusterMatrix() {
@@ -1153,7 +1359,21 @@
     if (!state.matrix.initialized) fitClusterMatrix();
 
     const posMap = {};
-    layoutNodes.forEach((n) => (posMap[n.id] = n));
+    const degreeMap = {};
+    layoutNodes.forEach((n) => {
+      posMap[n.id] = n;
+      degreeMap[n.id] = 0;
+    });
+
+    const edges = (state.sim.edges || []).filter((e) => !(e.kind === "attack" && e.status === "dormant"));
+    const neighborSet = new Set();
+    if (state.selectedNodeId) neighborSet.add(state.selectedNodeId);
+    edges.forEach((e) => {
+      if (degreeMap[e.source] != null) degreeMap[e.source]++;
+      if (degreeMap[e.target] != null) degreeMap[e.target]++;
+      if (e.source === state.selectedNodeId) neighborSet.add(e.target);
+      if (e.target === state.selectedNodeId) neighborSet.add(e.source);
+    });
 
     const ctx = canvas.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1166,41 +1386,60 @@
     const dark = isDark();
     const q = state.matrix.search.trim().toLowerCase();
     const rf = state.matrix.riskFilter;
+    const df = state.matrix.deviceFilter || "all";
+    const pathOn = Boolean(state.matrix.pathMode && state.selectedNodeId);
 
     const isNodeMatch = (n) => {
-      if (q && !`${n.label} ${n.ip} ${n.id}`.toLowerCase().includes(q)) return false;
-      if (rf === "warn" && n.risk_score < 40) return false;
+      if (q && !`${n.label} ${n.ip} ${n.id} ${n.cluster}`.toLowerCase().includes(q)) return false;
+      if ((rf === "warn" || df === "warn") && n.risk_score < 40) return false;
       if (rf === "crit" && n.risk_score < 70) return false;
-      if (rf === "iso" && !n.isolated) return false;
+      if ((rf === "iso" || df === "iso") && !n.isolated) return false;
+      if (df === "core" && !n.isTile) return false;
+      if (pathOn && !neighborSet.has(n.id)) return false;
       return true;
     };
 
     const matchMap = {};
     layoutNodes.forEach((n) => (matchMap[n.id] = isNodeMatch(n)));
 
-    // 1. Draw full organic radial fan & bridge edges (subtle slate; no boxes!)
-    const edges = state.sim.edges || [];
+    const badgeBg = dark ? "#12151B" : "#FFFFFF";
+    const edgeBadges = [];
+
+    // 1. Base radial fan, bridge & infra edges
     edges.forEach((e) => {
-      if (e.kind === "attack" && e.status === "dormant") return;
-      if (e.status === "attack" || e.status === "blocked") return; // drawn on top pass
+      if (e.status === "attack" || e.status === "blocked") return;
       const a = posMap[e.source];
       const b = posMap[e.target];
       if (!a || !b) return;
+      const isPathEdge = pathOn && (e.source === state.selectedNodeId || e.target === state.selectedNodeId);
       const anyMatch = matchMap[a.id] && matchMap[b.id];
+
       ctx.beginPath();
       ctx.moveTo(a.lx, a.ly);
       ctx.lineTo(b.lx, b.ly);
-      if (e.kind === "bridge") {
-        ctx.strokeStyle = dark ? "rgba(148,163,184,0.34)" : "rgba(71,85,105,0.32)";
-        ctx.lineWidth = 1.05;
-      } else if (e.kind === "infra" || e.kind === "project") {
-        ctx.strokeStyle = dark ? "rgba(148,163,184,0.44)" : "rgba(71,85,105,0.42)";
-        ctx.lineWidth = 1.3;
+      if (isPathEdge) {
+        ctx.strokeStyle = dark ? "#4ADE80" : "#059669";
+        ctx.lineWidth = 2.4;
+        ctx.globalAlpha = 1;
+        if (a.isTile && b.isTile) {
+          edgeBadges.push({ mx: (a.lx + b.lx) / 2, my: (a.ly + b.ly) / 2, kind: "scan", color: dark ? "#4ADE80" : "#059669" });
+        }
       } else {
-        ctx.strokeStyle = dark ? "rgba(148,163,184,0.25)" : "rgba(100,116,139,0.23)";
-        ctx.lineWidth = 0.95;
+        if (e.kind === "bridge") {
+          ctx.strokeStyle = dark ? "rgba(148,163,184,0.30)" : "rgba(71,85,105,0.28)";
+          ctx.lineWidth = 1.0;
+        } else if (e.kind === "infra" || e.kind === "project") {
+          ctx.strokeStyle = dark ? "rgba(148,163,184,0.42)" : "rgba(71,85,105,0.38)";
+          ctx.lineWidth = 1.35;
+          if (a.isTile && b.isTile && !pathOn) {
+            edgeBadges.push({ mx: (a.lx + b.lx) / 2, my: (a.ly + b.ly) / 2, kind: "lock", color: dark ? "#94A3B8" : "#64748B" });
+          }
+        } else {
+          ctx.strokeStyle = dark ? "rgba(148,163,184,0.22)" : "rgba(100,116,139,0.20)";
+          ctx.lineWidth = 0.9;
+        }
+        ctx.globalAlpha = anyMatch && !pathOn ? 1 : pathOn ? 0.10 : 0.14;
       }
-      ctx.globalAlpha = anyMatch ? 1 : 0.14;
       ctx.setLineDash([]);
       ctx.stroke();
     });
@@ -1219,19 +1458,28 @@
         ctx.strokeStyle = dark ? "#FB7185" : "#E11D48";
         ctx.lineWidth = 2.6;
         ctx.setLineDash([6, 4]);
+        if (a.isTile && b.isTile) {
+          edgeBadges.push({ mx: (a.lx + b.lx) / 2, my: (a.ly + b.ly) / 2, kind: "alert", color: dark ? "#FB7185" : "#E11D48" });
+        }
       } else {
         ctx.strokeStyle = dark ? "#818CF8" : "#4F46E5";
-        ctx.lineWidth = 2.1;
+        ctx.lineWidth = 2.2;
         ctx.setLineDash([4, 4]);
+        if (a.isTile && b.isTile) {
+          edgeBadges.push({ mx: (a.lx + b.lx) / 2, my: (a.ly + b.ly) / 2, kind: "lock", color: dark ? "#818CF8" : "#4F46E5" });
+        }
       }
       ctx.stroke();
       ctx.setLineDash([]);
     });
 
+    // Draw Lock / Scan / Alert mid-edge badges
     ctx.globalAlpha = 1;
+    edgeBadges.forEach((b) => drawEdgeBadge(ctx, b.mx, b.my, b.kind, b.color, badgeBg));
 
-    // 3. Draw all 133 nodes with Kucing Hub's exact previous color palette
+    // 3. Draw 120 radial leaf nodes (crisp dots keeping the barbell silhouette)
     layoutNodes.forEach((n) => {
+      if (n.isTile) return;
       const match = matchMap[n.id];
       const tone = statusTone(n);
       const fill =
@@ -1241,65 +1489,219 @@
           ? dark ? "#FB7185" : "#E11D48"
           : tone === "warn"
           ? "#F59E0B"
-          : n.id === "project-hub" || n.id.startsWith("core-hub")
-          ? dark ? "#60A5FA" : "#1D4ED8"
           : "#10B981";
-
-      ctx.globalAlpha = match ? 1 : 0.16;
-
-      // Halo for compromised, isolated, or selected
+      ctx.globalAlpha = match ? 1 : 0.14;
       if (n.id === state.selectedNodeId || n.id === state.matrix.hoverId || tone === "crit" || tone === "iso") {
         ctx.beginPath();
-        ctx.arc(n.lx, n.ly, n.r + 5, 0, Math.PI * 2);
-        ctx.fillStyle =
-          n.id === state.selectedNodeId || n.id === state.matrix.hoverId
-            ? dark ? "rgba(96,165,250,0.24)" : "rgba(29,78,216,0.18)"
-            : tone === "crit"
-            ? dark ? "rgba(251,113,133,0.24)" : "rgba(225,29,72,0.18)"
-            : dark ? "rgba(129,140,248,0.24)" : "rgba(79,70,229,0.16)";
+        ctx.arc(n.lx, n.ly, n.r + 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = tone === "crit" ? "rgba(251,113,133,0.28)" : tone === "iso" ? "rgba(129,140,248,0.28)" : "rgba(74,222,128,0.26)";
         ctx.fill();
       }
-
       ctx.beginPath();
       ctx.arc(n.lx, n.ly, n.r, 0, Math.PI * 2);
       ctx.fillStyle = fill;
       ctx.fill();
-      ctx.strokeStyle = dark ? "#191920" : "#FFFFFF";
-      ctx.lineWidth = n.isHub ? 2 : 1.5;
+      ctx.strokeStyle = dark ? "#12151B" : "#FFFFFF";
+      ctx.lineWidth = 1.4;
       ctx.stroke();
       ctx.globalAlpha = 1;
     });
 
-    // 4. Label pass (always drawn above edges and dots so labels never clip)
+    // 4. Draw 13 core machine nodes as LARGE glowing rectangular tiles (matching reference UI)
     layoutNodes.forEach((n) => {
+      if (!n.isTile) return;
+      const match = matchMap[n.id];
       const tone = statusTone(n);
-      const isAlert = tone === "crit" || tone === "iso";
-      const isFocus = n.id === state.selectedNodeId || n.id === state.matrix.hoverId;
-      if (!n.showLabel && !isAlert && !isFocus) return;
+      const isSelected = n.id === state.selectedNodeId;
+      const isHover = n.id === state.matrix.hoverId;
+      const cw = n.cw || 134;
+      const ch = n.ch || 66;
+      const x0 = n.lx - cw / 2;
+      const y0 = n.ly - ch / 2;
 
-      ctx.globalAlpha = matchMap[n.id] || isAlert || isFocus ? 1 : 0.25;
-      const text = n.labelText || n.label;
-      let bg = dark ? "rgba(20,24,33,0.92)" : "rgba(255,255,255,0.94)";
-      let fg = dark ? "#F3F2EE" : "#141413";
-      let bd = dark ? "rgba(148,163,184,0.22)" : "rgba(100,116,139,0.20)";
-      if (tone === "iso") {
-        bg = dark ? "#252640" : "#EEF2FF";
-        fg = dark ? "#C7D2FE" : "#4338CA";
-        bd = dark ? "rgba(129,140,248,0.55)" : "rgba(79,70,229,0.45)";
-      } else if (tone === "crit") {
-        bg = dark ? "#311820" : "#FFF1F2";
-        fg = dark ? "#FDA4AF" : "#BE123C";
-        bd = dark ? "rgba(251,113,133,0.55)" : "rgba(225,29,72,0.45)";
-      } else if (isFocus) {
-        bg = dark ? "#1E2633" : "#EFF6FF";
-        fg = dark ? "#93C5FD" : "#1D4ED8";
-        bd = dark ? "rgba(96,165,250,0.5)" : "rgba(29,78,216,0.4)";
+      const accent =
+        tone === "iso"
+          ? dark ? "#818CF8" : "#4F46E5"
+          : tone === "crit"
+          ? dark ? "#F87171" : "#E11D48"
+          : tone === "warn"
+          ? "#F59E0B"
+          : isSelected || isHover
+          ? dark ? "#4ADE80" : "#059669"
+          : n.isHub
+          ? dark ? "#60A5FA" : "#1D4ED8"
+          : dark ? "#22C55E" : "#059669";
+
+      ctx.globalAlpha = match ? 1 : 0.22;
+
+      // Ambient glow behind threatened, isolated, or selected tile
+      if (tone === "crit" || tone === "iso" || isSelected || isHover) {
+        ctx.save();
+        ctx.shadowColor = accent;
+        ctx.shadowBlur = tone === "crit" ? 32 : 24;
+        roundRect(ctx, x0, y0, cw, ch, 7);
+        ctx.fillStyle = dark ? "#0F1217" : "#FFFFFF";
+        ctx.fill();
+        ctx.restore();
       }
-      drawNodeTag(ctx, n, text, bg, fg, n.labelDir || "above", bd);
+
+      roundRect(ctx, x0, y0, cw, ch, 7);
+      ctx.fillStyle =
+        tone === "crit"
+          ? dark ? "#211014" : "#FFF5F6"
+          : tone === "iso"
+          ? dark ? "#16172A" : "#F5F6FF"
+          : dark ? "#111419" : "#FFFFFF";
+      ctx.fill();
+      ctx.strokeStyle = isSelected || tone === "crit" || tone === "iso" ? accent : dark ? "#2A313D" : "#CBD5E1";
+      ctx.lineWidth = isSelected || tone === "crit" || tone === "iso" ? 2.0 : 1.25;
+      ctx.stroke();
+
+      // Crisp centered icon glyph near top
+      drawHostGlyph(ctx, n.lx, y0 + 16, n.hostKind || "pc", accent);
+
+      // Node Name (crisp bold title)
+      const title = n.labelText || n.label;
+      ctx.font = "700 11.4px 'Plus Jakarta Sans', sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = dark ? "#F1F5F9" : "#141413";
+      ctx.fillText(title, n.lx, y0 + 36);
+
+      // Mono IP + tiny issue/link badge below
+      ctx.font = "500 9.4px 'JetBrains Mono', monospace";
+      ctx.fillStyle = dark ? "#94A3B8" : "#64748B";
+      ctx.fillText(n.ip, n.lx, y0 + 50);
+
+      const deg = degreeMap[n.id] || 0;
+      const chip = tone === "crit" ? `Risk ${n.risk_score}` : tone === "iso" ? "ISOLATED" : `${deg} links`;
+      ctx.font = "700 8.2px 'JetBrains Mono', monospace";
+      ctx.fillStyle = tone === "crit" || tone === "iso" ? accent : dark ? "#64748B" : "#94A3B8";
+      ctx.fillText(chip, n.lx, y0 + ch - 5);
+
+      ctx.textAlign = "left";
       ctx.globalAlpha = 1;
     });
 
+    // Label pill if user clicks/hovers a leaf node
+    const focusLeaf = layoutNodes.find((n) => !n.isTile && (n.id === state.selectedNodeId || n.id === state.matrix.hoverId || statusTone(n) === "crit" || statusTone(n) === "iso"));
+    if (focusLeaf) {
+      drawNodeTag(
+        ctx,
+        focusLeaf,
+        focusLeaf.label,
+        dark ? "rgba(20,24,33,0.94)" : "rgba(255,255,255,0.96)",
+        dark ? "#F1F5F9" : "#141413",
+        "above",
+        dark ? "rgba(74,222,128,0.55)" : "rgba(5,150,105,0.45)"
+      );
+    }
+
     ctx.restore();
+    renderMatrixMinimap(rect.width, rect.height, layoutNodes, dark);
+  }
+
+  function renderDevicesPane() {
+    if (!state.sim) return;
+    const listEl = $("lab-devices-list");
+    if (!listEl) return;
+    const nodes = state.sim.nodes || [];
+    const st = state.sim.stats || {};
+
+    $("dev-net-count").textContent = String(nodes.length);
+    const threats = (st.compromised_nodes || 0) + (st.isolated_nodes || 0);
+    $("dev-net-sub").textContent = threats
+      ? `${threats} flagged · ${st.safe_nodes || 0} safe`
+      : `Online · ${nodes.length} active nodes`;
+
+    const peakRisk = nodes.reduce((m, n) => Math.max(m, Number(n.risk_score || 0)), 0);
+    $("dev-threat-num").textContent = String(peakRisk);
+    const arc = $("dev-threat-arc");
+    if (arc) {
+      const circ = 106.8;
+      arc.setAttribute("stroke-dashoffset", String(circ - (Math.min(100, peakRisk) / 100) * circ));
+      arc.setAttribute("stroke", peakRisk >= 70 ? "var(--crit)" : peakRisk >= 40 ? "var(--warn)" : "var(--ok)");
+    }
+
+    const q = state.matrix.search.trim().toLowerCase();
+    const df = state.matrix.deviceFilter || "all";
+    const coreOrder = [
+      "project-hub", "device-4", "device-1", "device-2", "device-3",
+      "core-hub-a", "core-hub-b", "core-hub-c", "dev-nat", "dev-vpc",
+      "dev-internet-a", "dev-internet-b", "hacker-c2",
+    ];
+    const coreSet = new Set(coreOrder);
+
+    // Edge counts per node
+    const deg = {};
+    (state.sim.edges || []).forEach((e) => {
+      if (e.kind === "attack" && e.status === "dormant") return;
+      deg[e.source] = (deg[e.source] || 0) + 1;
+      deg[e.target] = (deg[e.target] || 0) + 1;
+    });
+
+    const filtered = nodes.filter((n) => {
+      if (q && !`${n.label} ${n.ip} ${n.id} ${n.cluster}`.toLowerCase().includes(q)) return false;
+      if (df === "warn" && n.risk_score < 40) return false;
+      if (df === "iso" && !n.isolated) return false;
+      if (df === "core" && !coreSet.has(n.id)) return false;
+      return true;
+    });
+
+    filtered.sort((a, b) => {
+      const pa = (a.isolated || a.compromised ? 0 : coreSet.has(a.id) ? 1 : 2);
+      const pb = (b.isolated || b.compromised ? 0 : coreSet.has(b.id) ? 1 : 2);
+      if (pa !== pb) return pa - pb;
+      if (b.risk_score !== a.risk_score) return b.risk_score - a.risk_score;
+      return coreOrder.indexOf(a.id) - coreOrder.indexOf(b.id);
+    });
+
+    const shown = filtered.slice(0, 32);
+    listEl.innerHTML = shown.length
+      ? shown
+          .map((n) => {
+            const tone = statusTone(n);
+            const ringColor = tone === "iso" ? "var(--iso)" : tone === "crit" ? "var(--crit)" : tone === "warn" ? "var(--warn)" : "var(--ok)";
+            const circ = 75.4;
+            const dashOff = circ - (Math.min(100, Number(n.risk_score || 0)) / 100) * circ;
+            const iconTxt = n.id.includes("hub") ? "▤" : n.id === "hacker-c2" ? "⚠" : n.id.includes("internet") ? "◎" : "▭";
+            const statusWord = n.isolated ? "Isolated" : n.compromised ? "Threat" : n.status === "suspicious" ? "Warning" : "Active";
+            return `
+            <button type="button" class="dev-card ${state.selectedNodeId === n.id ? "selected" : ""} tone-${tone}" data-dev-list-id="${esc(n.id)}">
+              <span class="dev-card-icon tone-${tone}">${iconTxt}</span>
+              <span class="dev-card-body">
+                <span class="dev-card-name">${esc(n.label)}</span>
+                <span class="dev-card-sub">${esc(statusWord)} · ${deg[n.id] || 0} links</span>
+                <span class="dev-card-sub" style="opacity:.78;">${esc(n.ip)}</span>
+              </span>
+              <span class="dev-card-ring">
+                <svg viewBox="0 0 28 28">
+                  <circle cx="14" cy="14" r="12" fill="none" stroke="var(--ring-track)" stroke-width="2.6" />
+                  <circle cx="14" cy="14" r="12" fill="none" stroke="${ringColor}" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="${circ}" stroke-dashoffset="${dashOff.toFixed(1)}" transform="rotate(-90 14 14)" />
+                </svg>
+                <span>${Number(n.risk_score || 0)}</span>
+              </span>
+            </button>`;
+          })
+          .join("") +
+        (filtered.length > 32
+          ? `<div class="muted-sm" style="text-align:center;padding:6px;">+${filtered.length - 32} more nodes — use Search to narrow</div>`
+          : "")
+      : `<div class="muted-sm" style="text-align:center;padding:24px 8px;">No matching devices.</div>`;
+
+    listEl.querySelectorAll("[data-dev-list-id]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nid = btn.getAttribute("data-dev-list-id");
+        state.selectedNodeId = nid;
+        renderInspector();
+        renderDevicesPane();
+        if (state.lens === "matrix") {
+          centerOnNode(nid, 0.96);
+          renderClusterMatrix();
+        } else {
+          renderArchDiagrams();
+        }
+      });
+    });
   }
 
   function roundRect(ctx, x, y, w, h, r) {
@@ -1318,11 +1720,21 @@
     const rect = canvas.getBoundingClientRect();
     const wx = (clientX - rect.left - state.matrix.panX) / state.matrix.zoom;
     const wy = (clientY - rect.top - state.matrix.panY) / state.matrix.zoom;
+    // Check rectangular core tiles first so clicking anywhere inside a card selects it
+    for (const n of state.matrix.layoutNodes) {
+      if (!n.isTile) continue;
+      const hw = (n.cw || 96) / 2;
+      const hh = (n.ch || 48) / 2;
+      if (wx >= n.lx - hw && wx <= n.lx + hw && wy >= n.ly - hh && wy <= n.ly + hh) {
+        return n;
+      }
+    }
     let best = null;
     let bestD = Infinity;
     for (const n of state.matrix.layoutNodes) {
+      if (n.isTile) continue;
       const d = Math.hypot(wx - n.lx, wy - n.ly);
-      if (d <= Math.max(12, n.r + 6) && d < bestD) {
+      if (d <= Math.max(11, n.r + 6) && d < bestD) {
         best = n;
         bestD = d;
       }
@@ -1686,7 +2098,10 @@
     renderInspector();
     if (state.activeView === "lab") {
       renderTelemetryChart();
-      if (state.lens === "matrix") renderClusterMatrix();
+      if (state.lens === "matrix") {
+        renderDevicesPane();
+        renderClusterMatrix();
+      }
     }
   }
 
@@ -1702,6 +2117,14 @@
     $("insp-risk-badge").className = `risk-badge risk-${tone}`;
     $("insp-risk-num").textContent = String(node.risk_score);
     $("insp-status-text").textContent = toneLabel(tone);
+
+    const activeLinks = (state.sim.edges || []).filter(
+      (e) => !(e.kind === "attack" && e.status === "dormant") && (e.source === node.id || e.target === node.id)
+    ).length;
+    if ($("insp-meta-ip")) $("insp-meta-ip").textContent = node.ip || "—";
+    if ($("insp-meta-type")) $("insp-meta-type").textContent = String(node.host_type || node.node_class || "Node").replace(/^./, (c) => c.toUpperCase());
+    if ($("insp-meta-state")) $("insp-meta-state").textContent = node.isolated ? "Isolated" : node.compromised ? "Compromised" : node.status === "suspicious" ? "Warning" : "Active";
+    if ($("insp-meta-conns")) $("insp-meta-conns").textContent = `${activeLinks} links`;
 
     const t = node.telemetry || {};
     $("insp-req").textContent = `${Math.round(t.file_req_per_min || 0)}/m`;
@@ -1730,6 +2153,82 @@
     $("insp-btn-isolate").textContent = node.isolated ? "Restore Node" : "Isolate Node";
     $("insp-btn-isolate").disabled = node.id === "project-hub";
     $("insp-btn-resolve").disabled = !node.isolated && !node.compromised;
+
+    // Analyse Path toggle button state
+    const apBtn = $("insp-btn-analyse-path");
+    const apLbl = $("insp-analyse-label");
+    const topPathBtn = $("btn-matrix-path");
+    if (apBtn) apBtn.classList.toggle("active", Boolean(state.matrix.pathMode));
+    if (apLbl) apLbl.textContent = state.matrix.pathMode ? "Clear Path Focus" : "Analyse Path";
+    if (topPathBtn) topPathBtn.textContent = state.matrix.pathMode ? "Clear Path" : "Analyse Path";
+
+    // Relationships (real connected neighbor nodes from edges)
+    const relEl = $("insp-relationships");
+    const relCnt = $("insp-rel-count");
+    if (relEl) {
+      const links = (state.sim.edges || [])
+        .filter((e) => !(e.kind === "attack" && e.status === "dormant"))
+        .filter((e) => e.source === node.id || e.target === node.id);
+      const tileIds = new Set([
+        "core-hub-a", "core-hub-b", "core-hub-c", "dev-nat", "dev-vpc",
+        "dev-internet-a", "dev-internet-b", "project-hub",
+        "device-1", "device-2", "device-3", "device-4", "hacker-c2",
+      ]);
+      // Prioritize attack/blocked & major hub/device links ahead of repetitive leaf nodes
+      links.sort((a, b) => {
+        const oa = a.source === node.id ? a.target : a.source;
+        const ob = b.source === node.id ? b.target : b.source;
+        const pa = a.status === "attack" ? 0 : tileIds.has(oa) ? 1 : a.status === "blocked" ? 2 : 3;
+        const pb = b.status === "attack" ? 0 : tileIds.has(ob) ? 1 : b.status === "blocked" ? 2 : 3;
+        return pa - pb;
+      });
+      if (relCnt) relCnt.textContent = `${links.length} link${links.length === 1 ? "" : "s"}`;
+      const showLinks = links.slice(0, 6);
+      relEl.innerHTML = showLinks.length
+        ? showLinks
+            .map((e) => {
+              const otherId = e.source === node.id ? e.target : e.source;
+              const other = map[otherId];
+              if (!other) return "";
+              const badgeTxt = e.status === "attack" ? "ATTACK" : e.status === "blocked" ? "LOCKED" : e.kind.toUpperCase();
+              const badgeCls = e.status === "attack" ? "pill-crit" : e.status === "blocked" ? "pill-iso" : "pill-ok";
+              return `
+              <button type="button" class="rel-card" data-rel-node="${esc(other.id)}">
+                <span><strong>${esc(other.label)}</strong><span>${esc(other.ip)}</span></span>
+                <span class="pill ${badgeCls}">${esc(badgeTxt)}</span>
+              </button>`;
+            })
+            .join("") +
+          (links.length > 6 ? `<div class="muted-sm">+${links.length - 6} more leaf links</div>` : "")
+        : `<div class="muted-sm">No active relationships.</div>`;
+      relEl.querySelectorAll("[data-rel-node]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const nid = btn.getAttribute("data-rel-node");
+          state.selectedNodeId = nid;
+          renderInspector();
+          renderDevicesPane();
+          if (state.lens === "matrix") {
+            centerOnNode(nid, 0.96);
+            renderClusterMatrix();
+          } else {
+            renderArchDiagrams();
+          }
+        });
+      });
+    }
+
+    // Activity Timeline (recent events for this node, fallback to latest lab events)
+    const tlEl = $("insp-timeline");
+    if (tlEl) {
+      const evs = state.sim.events || [];
+      const matching = evs.filter(
+        (ev) => ev.node_id === node.id || String(ev.message || "").toLowerCase().includes(String(node.label || "").toLowerCase().split(" ")[0])
+      );
+      const list = (matching.length ? matching : evs).slice(0, 5);
+      tlEl.innerHTML = list.length
+        ? list.map((ev) => `<li><strong>${esc(ev.time)}</strong>${esc(ev.message)}</li>`).join("")
+        : `<li>No recent activity recorded.</li>`;
+    }
   }
 
   function renderFleet() {
@@ -2646,6 +3145,8 @@
       if (e.key === "Escape") {
         const gm = $("modal-fleet-guide");
         if (gm && !gm.classList.contains("hidden")) closeModal("modal-fleet-guide");
+        const vgm = $("modal-vault-guide");
+        if (vgm && !vgm.classList.contains("hidden")) closeModal("modal-vault-guide");
       }
     });
 
@@ -2675,6 +3176,36 @@
           renderFleetGuide();
         } else {
           closeModal("modal-fleet-guide");
+        }
+      });
+    }
+
+    // Shared Vault Setup Guide controls
+    const btnOpenVaultGuide = $("btn-open-vault-guide");
+    if (btnOpenVaultGuide) btnOpenVaultGuide.addEventListener("click", () => openVaultGuide(0));
+    document.querySelectorAll("[data-vault-guide-step]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.vaultGuideStep = Number(btn.dataset.vaultGuideStep) || 0;
+        renderVaultGuide();
+      });
+    });
+    const btnVaultGuidePrev = $("btn-vault-guide-prev");
+    if (btnVaultGuidePrev) {
+      btnVaultGuidePrev.addEventListener("click", () => {
+        if (state.vaultGuideStep > 0) {
+          state.vaultGuideStep -= 1;
+          renderVaultGuide();
+        }
+      });
+    }
+    const btnVaultGuideNext = $("btn-vault-guide-next");
+    if (btnVaultGuideNext) {
+      btnVaultGuideNext.addEventListener("click", () => {
+        if (state.vaultGuideStep < VAULT_GUIDE_STEPS.length - 1) {
+          state.vaultGuideStep += 1;
+          renderVaultGuide();
+        } else {
+          closeModal("modal-vault-guide");
         }
       });
     }
@@ -2749,7 +3280,7 @@
       switchView("reports");
     });
 
-    // Lens toggle (Architecture Flow vs 133-Node Cluster Matrix)
+    // Lens toggle (Architecture Flow vs 3-pane 133-Node Network Map)
     document.querySelectorAll("[data-lens]").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.lens = btn.dataset.lens;
@@ -2758,8 +3289,15 @@
         $("lab-arch-mount").classList.toggle("hidden", isMatrix);
         $("lab-matrix-wrap").classList.toggle("hidden", !isMatrix);
         $("matrix-tools").hidden = !isMatrix;
+        $("lab-devices-pane").classList.toggle("hidden", !isMatrix);
+        $("lab-layout").classList.toggle("lab-layout-3pane", isMatrix);
+        const stTitle = $("stage-head-title");
+        const stSub = $("stage-head-sub");
+        if (stTitle) stTitle.textContent = isMatrix ? "Network Map" : "Project File Hub — Architecture Flow";
+        if (stSub) stSub.textContent = isMatrix ? "Click any device or hub card to explore its connections" : "Click any workstation or hub card to inspect traffic metrics and AI attribution.";
         if (isMatrix) {
           requestAnimationFrame(() => {
+            renderDevicesPane();
             fitClusterMatrix();
             renderClusterMatrix();
           });
@@ -2767,15 +3305,54 @@
       });
     });
 
+    // Copy IP in right Device Details inspector
+    const copyIpBtn = $("insp-copy-ip");
+    if (copyIpBtn) {
+      copyIpBtn.addEventListener("click", () => {
+        const node = nodeMap(state.sim)[state.selectedNodeId] || targetNode(state.sim);
+        if (node && node.ip) copyText(node.ip, copyIpBtn);
+      });
+    }
+
+    // Analyse Path toggle (both right inspector & map toolbar)
+    const togglePath = () => {
+      state.matrix.pathMode = !state.matrix.pathMode;
+      if (state.lens !== "matrix") {
+        $("lens-btn-matrix").click();
+      } else {
+        if (state.matrix.pathMode && state.selectedNodeId) centerOnNode(state.selectedNodeId, 0.92);
+        renderInspector();
+        renderClusterMatrix();
+      }
+    };
+    const inspAnalyse = $("insp-btn-analyse-path");
+    if (inspAnalyse) inspAnalyse.addEventListener("click", togglePath);
+    const btnMatrixPath = $("btn-matrix-path");
+    if (btnMatrixPath) btnMatrixPath.addEventListener("click", togglePath);
+
+    // Left Devices pane filter pills
+    document.querySelectorAll("[data-dev-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.matrix.deviceFilter = btn.dataset.devFilter || "all";
+        document.querySelectorAll("[data-dev-filter]").forEach((b) => b.classList.toggle("active", b === btn));
+        renderDevicesPane();
+        renderClusterMatrix();
+      });
+    });
+
     $("matrix-search").addEventListener("input", (e) => {
       state.matrix.search = e.target.value;
+      renderDevicesPane();
       renderClusterMatrix();
     });
     $("matrix-risk-filter").addEventListener("change", (e) => {
       state.matrix.riskFilter = e.target.value;
+      renderDevicesPane();
       renderClusterMatrix();
     });
     $("btn-matrix-reset-view").addEventListener("click", () => {
+      state.matrix.pathMode = false;
+      renderInspector();
       fitClusterMatrix();
       renderClusterMatrix();
     });
@@ -2824,6 +3401,7 @@
         if (hit) {
           state.selectedNodeId = hit.id;
           renderInspector();
+          renderDevicesPane();
           renderClusterMatrix();
         }
       }

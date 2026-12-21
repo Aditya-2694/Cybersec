@@ -1298,15 +1298,49 @@ a {
   to { stroke-dashoffset: -24; }
 }
 
-/* Redesigned 133-Node Light-Mode Cluster Matrix Canvas */
+/* Fine-Grid 133-Node Network Map Canvas (3-Pane SOC View) */
 .matrix-stage {
   position: relative;
-  height: 460px;
+  height: 500px;
   background-color: var(--stage-bg);
-  background-image: radial-gradient(var(--stage-dot) 1px, transparent 1px);
-  background-size: 22px 22px;
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+    linear-gradient(to right, rgba(148, 163, 184, 0.14) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.14) 1px, transparent 1px);
+  background-size: 16px 16px, 16px 16px, 64px 64px, 64px 64px;
   overflow: hidden;
   cursor: grab;
+}
+
+:root:not([data-theme="dark"]) .matrix-stage {
+  background-image:
+    linear-gradient(to right, rgba(15, 23, 42, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 23, 42, 0.045) 1px, transparent 1px),
+    linear-gradient(to right, rgba(15, 23, 42, 0.09) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 23, 42, 0.09) 1px, transparent 1px);
+}
+
+.matrix-minimap {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 138px;
+  height: 82px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--stage-hint-bg);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-sm);
+  backdrop-filter: blur(8px);
+  pointer-events: none;
+  z-index: 4;
+}
+
+#matrix-minimap {
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 
 .matrix-stage:active {
@@ -1418,8 +1452,434 @@ a {
 .lab-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 340px;
-  gap: 18px;
+  gap: 16px;
   align-items: start;
+}
+
+/* Centered Top Lens Selector Bar */
+.lab-lens-center {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin: 2px 0;
+}
+
+.segmented-hero {
+  padding: 4px;
+  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-sm);
+}
+
+.segmented-hero .seg-btn {
+  padding: 7px 18px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+/* Seamless 3-pane SOC console (only active in 133-Node Network Map mode) */
+.lab-layout.lab-layout-3pane {
+  grid-template-columns: 244px minmax(0, 1fr) 310px;
+  gap: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+}
+
+.lab-layout.lab-layout-3pane > .card {
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.lab-layout.lab-layout-3pane .devices-pane {
+  border-right: 1px solid var(--line);
+  max-height: 676px;
+}
+
+.lab-layout.lab-layout-3pane .inspector-card {
+  border-left: 1px solid var(--line);
+  max-height: 676px;
+  overflow-y: auto;
+}
+
+.lab-layout.lab-layout-3pane .lab-stage-card .card-head {
+  padding: 12px 16px;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* Architecture Flow keeps its exact original clean card spacing */
+#matrix-tools[hidden] {
+  display: none !important;
+}
+
+.lab-layout:not(.lab-layout-3pane) .insp-meta-2x2,
+.lab-layout:not(.lab-layout-3pane) #insp-btn-analyse-path,
+.lab-layout:not(.lab-layout-3pane) #insp-relationships,
+.lab-layout:not(.lab-layout-3pane) .insp-copy-btn {
+  display: none;
+}
+
+.lab-layout:not(.lab-layout-3pane) .inspector-card .insp-section:has(#insp-relationships),
+.lab-layout:not(.lab-layout-3pane) .inspector-card .insp-section:has(#insp-timeline) {
+  display: none;
+}
+
+.insp-meta-2x2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface-muted);
+}
+
+.insp-meta-2x2 > div span {
+  display: block;
+  font-size: 9.8px;
+  color: var(--ink-3);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.insp-meta-2x2 > div strong {
+  display: block;
+  font-size: 11.8px;
+  color: var(--ink);
+  margin-top: 2px;
+}
+
+/* Left Devices Pane */
+.devices-pane {
+  display: flex;
+  flex-direction: column;
+  max-height: 676px;
+  overflow: hidden;
+  padding: 0;
+}
+
+.devices-head {
+  padding: 14px 15px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.devices-net-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.devices-net-sub {
+  font-size: 11px;
+  color: var(--ok);
+  margin-top: 2px;
+}
+
+.threat-ring-wrap {
+  position: relative;
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mini-ring-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.threat-ring-wrap span {
+  position: absolute;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.devices-search-wrap {
+  padding: 11px 12px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.devices-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.dev-filter-pill {
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--surface-muted);
+  color: var(--ink-2);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.dev-filter-pill:hover {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.dev-filter-pill.active {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--surface);
+}
+
+.devices-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.dev-card {
+  width: 100%;
+  flex-shrink: 0;
+  min-height: 60px;
+  text-align: left;
+  background: var(--surface-muted);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 9px 10px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  font-family: inherit;
+  color: var(--ink);
+  transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+}
+
+.dev-card:hover {
+  border-color: var(--line-strong);
+  background: var(--surface);
+}
+
+.dev-card.selected {
+  background: var(--surface);
+  border-color: var(--ok);
+  box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.28);
+}
+
+.dev-card.tone-crit {
+  border-color: rgba(225, 29, 72, 0.45);
+}
+
+.dev-card.tone-iso {
+  border-color: rgba(99, 102, 241, 0.45);
+}
+
+.dev-card-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.dev-card-icon.tone-ok { color: var(--ok); border-color: var(--ok-line); }
+.dev-card-icon.tone-warn { color: var(--warn); border-color: var(--warn-line); }
+.dev-card-icon.tone-crit { color: var(--crit); border-color: var(--crit-line); }
+.dev-card-icon.tone-iso { color: var(--iso); border-color: var(--iso-line); }
+
+.dev-card-body {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+}
+
+.dev-card-name {
+  display: block;
+  font-size: 11.8px;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dev-card-sub {
+  display: block;
+  font-size: 10.2px;
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 1px;
+}
+
+.dev-card-ring {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dev-card-ring svg {
+  width: 100%;
+  height: 100%;
+}
+
+.dev-card-ring span {
+  position: absolute;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+/* Right Inspector Upgrades */
+.insp-ip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  flex-wrap: wrap;
+}
+
+.insp-copy-btn {
+  padding: 2px 6px;
+  font-size: 10px;
+}
+
+.btn-analyse {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 1px solid var(--ok);
+  background: var(--ok-soft);
+  color: var(--ok);
+  font-weight: 700;
+}
+
+.btn-analyse:hover {
+  filter: brightness(1.06);
+}
+
+.btn-analyse.active {
+  background: var(--ok);
+  color: #ffffff;
+}
+
+.rel-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rel-card {
+  width: 100%;
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--surface-muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  font-family: inherit;
+  color: inherit;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.rel-card:hover {
+  border-color: var(--ok);
+  background: var(--surface);
+}
+
+.rel-card strong {
+  display: block;
+  font-size: 11.5px;
+  color: var(--ink);
+}
+
+.rel-card span {
+  display: block;
+  font-size: 10px;
+  font-family: var(--font-mono);
+  color: var(--ink-3);
+}
+
+.timeline-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 116px;
+  overflow-y: auto;
+}
+
+.timeline-list li {
+  font-size: 11px;
+  line-height: 1.38;
+  color: var(--ink-2);
+  padding-left: 10px;
+  border-left: 2px solid var(--line-strong);
+}
+
+.timeline-list li strong {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--ink-3);
+  margin-right: 4px;
+}
+
+@media (max-width: 1280px) {
+  .lab-layout.lab-layout-3pane {
+    grid-template-columns: 220px minmax(0, 1fr);
+  }
+  .lab-layout.lab-layout-3pane .inspector-card {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 900px) {
+  .lab-layout.lab-layout-3pane {
+    grid-template-columns: 1fr;
+  }
+  .devices-pane {
+    max-height: 260px;
+  }
 }
 
 .stage-tools {

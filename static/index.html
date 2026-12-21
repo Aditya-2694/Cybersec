@@ -295,34 +295,75 @@
             </div>
           </div>
 
-          <!-- Main Lab Grid: Canvas Stage + AI Diagnostics Sidebar -->
-          <div class="lab-layout">
+          <!-- Centered Top Lens Selector (stays anchored middle-top on both modes) -->
+          <div class="lab-lens-center">
+            <div class="segmented segmented-hero" role="tablist" aria-label="Topology visualization lens">
+              <button class="seg-btn active" data-lens="arch" id="lens-btn-arch">Architecture Flow</button>
+              <button class="seg-btn" data-lens="matrix" id="lens-btn-matrix">133-Node Network Map</button>
+            </div>
+          </div>
+
+          <!-- Main Lab Grid: Optional Left Devices Pane + Map Stage + Right Device Details -->
+          <div class="lab-layout" id="lab-layout">
+            <!-- Left Pane: Devices List (shown ONLY in 133-Node Network Map mode) -->
+            <aside class="card devices-pane hidden" id="lab-devices-pane" aria-label="Network Devices">
+              <div class="devices-head">
+                <div>
+                  <span class="eyebrow-tiny">Network</span>
+                  <div class="devices-net-title">Project Lab <span class="mono-sm" id="dev-net-count">133</span></div>
+                  <div class="devices-net-sub" id="dev-net-sub">Online · 133 active nodes</div>
+                </div>
+                <div class="threat-ring-wrap" title="Peak AI Risk Score">
+                  <svg viewBox="0 0 42 42" class="mini-ring-svg">
+                    <circle cx="21" cy="21" r="17" fill="none" stroke="var(--ring-track)" stroke-width="3.5" />
+                    <circle id="dev-threat-arc" cx="21" cy="21" r="17" fill="none" stroke="var(--ok)" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="106.8" stroke-dashoffset="90" transform="rotate(-90 21 21)" />
+                  </svg>
+                  <span id="dev-threat-num">14</span>
+                </div>
+              </div>
+
+              <div class="devices-search-wrap">
+                <input type="search" class="input input-sm" id="matrix-search" placeholder="Search by node, IP, or zone…" />
+                <div class="devices-filter-row" role="tablist" aria-label="Filter devices">
+                  <button type="button" class="dev-filter-pill active" data-dev-filter="all">All</button>
+                  <button type="button" class="dev-filter-pill" data-dev-filter="warn">High Risk</button>
+                  <button type="button" class="dev-filter-pill" data-dev-filter="iso">Isolated</button>
+                  <button type="button" class="dev-filter-pill" data-dev-filter="core">Core</button>
+                </div>
+              </div>
+
+              <div class="devices-list" id="lab-devices-list"></div>
+            </aside>
+
             <div class="card lab-stage-card">
-              <div class="card-head">
-                <div class="segmented" role="tablist" aria-label="Topology visualization lens">
-                  <button class="seg-btn active" data-lens="arch" id="lens-btn-arch">Architecture Flow</button>
-                  <button class="seg-btn" data-lens="matrix" id="lens-btn-matrix">133-Node Cluster Matrix</button>
+              <div class="card-head lab-stage-head" id="lab-stage-head">
+                <div>
+                  <h3 class="card-title" id="stage-head-title">Project File Hub — Architecture Flow</h3>
+                  <p class="card-sub" id="stage-head-sub">Click any workstation or hub card to inspect traffic metrics and AI attribution.</p>
                 </div>
                 <div class="stage-tools" id="matrix-tools" hidden>
-                  <input type="search" class="input input-sm" id="matrix-search" placeholder="Search node or IP…" />
                   <select class="select select-sm" id="matrix-risk-filter">
                     <option value="all">All Risk</option>
                     <option value="warn">Risk ≥ 40</option>
                     <option value="crit">Risk ≥ 70</option>
                     <option value="iso">Isolated</option>
                   </select>
-                  <button class="btn btn-sm btn-ghost" id="btn-matrix-reset-view">Fit</button>
+                  <button class="btn btn-sm btn-ghost" id="btn-matrix-path" type="button">Analyse Path</button>
+                  <button class="btn btn-sm btn-ghost" id="btn-matrix-reset-view" type="button">Fit</button>
                 </div>
               </div>
 
-              <!-- Lens A: Crisp Editorial SVG Architecture Diagram -->
+              <!-- Lens A: Crisp Editorial SVG Architecture Diagram (completely unchanged!) -->
               <div class="arch-stage" id="lab-arch-mount"></div>
 
-              <!-- Lens B: Redesigned Light-Mode Cluster Matrix Canvas (133 nodes) -->
+              <!-- Lens B: 3-Pane Fine-Grid 133-Node Network Map Canvas -->
               <div class="matrix-stage hidden" id="lab-matrix-wrap">
                 <canvas id="cluster-canvas"></canvas>
+                <div class="matrix-minimap" id="matrix-minimap-wrap" title="Overview minimap (all 133 nodes)">
+                  <canvas id="matrix-minimap" width="138" height="78"></canvas>
+                </div>
                 <div class="matrix-tooltip hidden" id="matrix-tooltip"></div>
-                <div class="matrix-hint">Drag to pan · Scroll to zoom · Click any node to inspect</div>
+                <div class="matrix-hint">Drag to pan · Scroll to zoom · Click any card or node to inspect</div>
               </div>
 
               <div class="card-foot-bar">
@@ -339,19 +380,34 @@
               </div>
             </div>
 
-            <!-- Right AI Diagnostics Inspector -->
-            <aside class="card inspector-card" aria-label="AI Diagnostics Inspector">
+            <!-- Right Pane: Device Details & AI Diagnostics Inspector -->
+            <aside class="card inspector-card" aria-label="Device Details">
               <div class="inspector-head">
                 <div>
-                  <span class="eyebrow-tiny">AI Node Diagnostics</span>
+                  <span class="eyebrow-tiny">Device Details</span>
                   <h3 class="inspector-title" id="insp-name">Device 4 (WS-04)</h3>
-                  <p class="inspector-sub mono-sm" id="insp-meta">10.24.50.14 · Workstation</p>
+                  <div class="insp-ip-row">
+                    <p class="inspector-sub mono-sm" id="insp-meta">10.24.50.14 · Workstation</p>
+                    <button type="button" class="btn btn-xs btn-ghost insp-copy-btn" id="insp-copy-ip" title="Copy IP">Copy IP</button>
+                  </div>
                 </div>
                 <div class="risk-badge risk-ok" id="insp-risk-badge">
                   <strong id="insp-risk-num">14</strong>
                   <span>/100</span>
                 </div>
               </div>
+
+              <div class="insp-meta-2x2" id="insp-meta-2x2">
+                <div><span>IP / CIDR</span><strong class="mono-sm" id="insp-meta-ip">10.24.50.14</strong></div>
+                <div><span>Device Type</span><strong id="insp-meta-type">Workstation</strong></div>
+                <div><span>Status</span><strong id="insp-meta-state">Active</strong></div>
+                <div><span>Connections</span><strong class="mono-sm" id="insp-meta-conns">—</strong></div>
+              </div>
+
+              <button type="button" class="btn btn-analyse btn-block" id="insp-btn-analyse-path">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M3 7V5a2 2 0 012-2h2M17 3h2a2 2 0 012 2v2M21 17v2a2 2 0 01-2 2h-2M7 21H5a2 2 0 01-2-2v-2"/></svg>
+                <span id="insp-analyse-label">Analyse Path</span>
+              </button>
 
               <div class="insp-metrics-grid">
                 <div class="mini-stat"><span>File Demand</span><strong id="insp-req">—</strong></div>
@@ -360,11 +416,19 @@
                 <div class="mini-stat"><span>Ext. Sockets</span><strong id="insp-ext">—</strong></div>
               </div>
 
+              <div class="insp-section">
+                <div class="insp-section-head">
+                  <h4>Relationships</h4>
+                  <span class="mono-sm" id="insp-rel-count">0 links</span>
+                </div>
+                <div class="rel-list" id="insp-relationships"></div>
+              </div>
+
               <div class="divider"></div>
 
               <div class="insp-section">
                 <div class="insp-section-head">
-                  <h4>Feature Attribution</h4>
+                  <h4>Security &amp; Health</h4>
                   <span class="mono-sm" id="insp-status-text">SAFE</span>
                 </div>
                 <div class="contrib-list" id="insp-contribs"></div>
@@ -373,6 +437,11 @@
               <div class="insp-section">
                 <h4>AI Reasoning</h4>
                 <ul class="reason-list" id="insp-reasons"></ul>
+              </div>
+
+              <div class="insp-section">
+                <h4>Activity Timeline</h4>
+                <ul class="timeline-list" id="insp-timeline"></ul>
               </div>
 
               <div class="insp-actions">
@@ -611,6 +680,7 @@
                   <p class="card-sub" id="vault-repo-desc">Versioned, malware-scanned team project storage</p>
                 </div>
                 <div class="card-head-actions">
+                  <button class="btn btn-sm btn-ghost" id="btn-open-vault-guide" type="button">Setup Guide</button>
                   <button class="btn btn-sm btn-ghost" id="btn-vault-report">Vault Report</button>
                   <button class="btn btn-sm btn-primary" id="btn-open-push">Push File</button>
                 </div>
@@ -996,6 +1066,53 @@
           <div class="guide-nav-btns">
             <button type="button" class="btn btn-sm btn-ghost" id="btn-guide-prev">← Back</button>
             <button type="button" class="btn btn-sm btn-primary" id="btn-guide-next">Next Step →</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Shared Vault Step-by-Step Setup Guide (ONLY auto-opens on Shared Vault) -->
+  <div class="modal-backdrop hidden" id="modal-vault-guide" role="dialog" aria-modal="true" aria-labelledby="vault-guide-title">
+    <div class="modal modal-lg">
+      <div class="modal-head">
+        <div>
+          <span class="eyebrow-tiny">Shared Vault Quickstart</span>
+          <h3 id="vault-guide-title">How Shared Vault Works — Step-by-Step Setup</h3>
+          <p class="card-sub">Verify your device, share versioned project files, and check live security scans in 4 quick steps</p>
+        </div>
+        <button class="icon-btn" id="btn-vault-guide-close" data-close-modal="modal-vault-guide" aria-label="Close vault setup guide" title="Close">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body guide-body">
+        <div class="guide-stepper" id="vault-guide-stepper" role="tablist" aria-label="Shared Vault setup steps">
+          <button type="button" class="guide-step-pill active" data-vault-guide-step="0"><span>1</span> Clearance</button>
+          <button type="button" class="guide-step-pill" data-vault-guide-step="1"><span>2</span> Repositories</button>
+          <button type="button" class="guide-step-pill" data-vault-guide-step="2"><span>3</span> Scan &amp; Push</button>
+          <button type="button" class="guide-step-pill" data-vault-guide-step="3"><span>4</span> Pull &amp; Test</button>
+        </div>
+
+        <div class="guide-shot-frame">
+          <img id="vault-guide-shot-img" src="guide/vault-step1-clearance.png" alt="Shared Vault Step 1 screenshot" />
+        </div>
+
+        <div class="guide-details">
+          <div class="guide-step-head">
+            <span class="pill pill-slate" id="vault-guide-step-badge">Step 1 of 4</span>
+            <h4 id="vault-guide-step-heading">Verify your enrolled device clearance</h4>
+          </div>
+          <ul class="guide-bullets" id="vault-guide-step-bullets"></ul>
+        </div>
+
+        <div class="guide-foot">
+          <label class="checkbox-row guide-dont-show">
+            <input type="checkbox" id="vault-guide-dont-show" />
+            <span>Don't show automatically again</span>
+          </label>
+          <div class="guide-nav-btns">
+            <button type="button" class="btn btn-sm btn-ghost" id="btn-vault-guide-prev">← Back</button>
+            <button type="button" class="btn btn-sm btn-primary" id="btn-vault-guide-next">Next Step →</button>
           </div>
         </div>
       </div>
